@@ -10,4 +10,5 @@ paths = [
 ]
 regexes = [
   '''ci-only-[a-z0-9-]+''',
+  '''test-secret-that-is-long-enough-for-hs256''',
 ]
