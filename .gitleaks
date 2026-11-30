@@ -1,0 +1,13 @@
+title = "realtime-monitoring-dashboard"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Environment templates and placeholder values used only in CI and tests"
+paths = [
+  '''(^|/)\.env\.example(\.tests)?$''',
+]
+regexes = [
+  '''ci-only-[a-z0-9-]+''',
+]

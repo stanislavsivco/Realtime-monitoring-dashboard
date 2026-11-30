@@ -1,0 +1,11 @@
+target/
+.git
+.gitignore
+.gitattributes
+.vscode/
+.idea/
+*.iml
+*.log
+HELP.md
+Dockerfile
+.dockerignore
