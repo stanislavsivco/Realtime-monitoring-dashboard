@@ -22,8 +22,10 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.realtime_monitoring_dashboard.backend.dto.AuthResponseDTO;
+import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.exception.UsernameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
@@ -115,5 +117,24 @@ class AuthServiceTest {
         authService.logout("john");
 
         verify(userRepository).incrementTokenVersion("john");
+    }
+
+    @Test
+    void currentUserReturnsUsernameAndRoleFromDatabase() {
+        User user = User.builder().id(1L).username("john").password("hash").role(Role.ADMIN).build();
+        when(userRepository.findByUsernameIgnoreCase("john")).thenReturn(Optional.of(user));
+
+        CurrentUserDTO current = authService.currentUser("john");
+
+        assertThat(current.getUsername()).isEqualTo("john");
+        assertThat(current.getRole()).isEqualTo(Role.ADMIN);
+    }
+
+    @Test
+    void currentUserThatNoLongerExistsThrowsNotFound() {
+        when(userRepository.findByUsernameIgnoreCase("ghost")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.currentUser("ghost"))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 }

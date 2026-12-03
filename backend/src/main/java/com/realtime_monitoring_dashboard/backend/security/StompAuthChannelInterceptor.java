@@ -1,6 +1,7 @@
 package com.realtime_monitoring_dashboard.backend.security;
 
 import java.security.Principal;
+import java.util.Map;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
@@ -52,13 +53,10 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
     }
 
     private Principal authenticate(StompHeaderAccessor accessor) {
-        String header = accessor.getFirstNativeHeader(HttpHeaders.AUTHORIZATION);
-        if (header == null || !header.startsWith(BEARER_PREFIX)) {
-            throw new AuthenticationCredentialsNotFoundException("Missing bearer token");
-        }
+        String token = resolveToken(accessor);
 
         try {
-            TokenClaims claims = jwtService.parse(header.substring(BEARER_PREFIX.length()));
+            TokenClaims claims = jwtService.parse(token);
             if (claims.username() == null) {
                 throw new BadCredentialsException("Invalid token");
             }
@@ -74,6 +72,23 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
         } catch (JwtException | IllegalArgumentException | UsernameNotFoundException ex) {
             throw new BadCredentialsException("Invalid or expired token");
         }
+    }
+
+    private String resolveToken(StompHeaderAccessor accessor) {
+        String header = accessor.getFirstNativeHeader(HttpHeaders.AUTHORIZATION);
+        if (header != null && header.startsWith(BEARER_PREFIX)) {
+            return header.substring(BEARER_PREFIX.length());
+        }
+
+        Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
+        Object cookieToken = sessionAttributes == null
+                ? null
+                : sessionAttributes.get(AuthCookieHandshakeInterceptor.TOKEN_ATTRIBUTE);
+        if (cookieToken instanceof String token) {
+            return token;
+        }
+
+        throw new AuthenticationCredentialsNotFoundException("Missing token");
     }
 
     private void checkSubscription(StompHeaderAccessor accessor) {

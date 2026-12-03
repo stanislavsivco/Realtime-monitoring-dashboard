@@ -1,8 +1,10 @@
 package com.realtime_monitoring_dashboard.backend.service;
 
 import com.realtime_monitoring_dashboard.backend.dto.AuthResponseDTO;
+import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.exception.UsernameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
@@ -62,6 +64,15 @@ public class AuthService {
     @Transactional
     public void logout(String username) {
         userRepository.incrementTokenVersion(username);
+    }
+
+    public CurrentUserDTO currentUser(String username) {
+        User user = userRepository.findByUsernameIgnoreCase(username)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
+        return CurrentUserDTO.builder()
+                .username(user.getUsername())
+                .role(user.getRole())
+                .build();
     }
 
     private UsernameAlreadyExistsException usernameTaken(String username) {

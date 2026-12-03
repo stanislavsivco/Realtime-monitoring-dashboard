@@ -29,6 +29,11 @@ admin:
 frontend:
   origin: ${FRONTEND_ORIGIN:http://localhost:4200}
 
+auth:
+  cookie:
+    same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
+    secure: ${AUTH_COOKIE_SECURE:true}
+
 agent:
   api-key: ${AGENT_API_KEY}
 

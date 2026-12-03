@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -183,6 +185,58 @@ class StompAuthChannelInterceptorTest {
 
         assertThatThrownBy(() -> interceptor.preSend(message(connectWith("Bearer " + token)), channel))
                 .isInstanceOf(BadCredentialsException.class);
+    }
+
+    private static StompHeaderAccessor connectWithCookieToken(String token) {
+        StompHeaderAccessor accessor = accessor(StompCommand.CONNECT);
+        accessor.setSessionAttributes(new HashMap<>(Map.of(AuthCookieHandshakeInterceptor.TOKEN_ATTRIBUTE, token)));
+        return accessor;
+    }
+
+    @Test
+    void connectWithTokenFromAuthCookieSetsAuthenticatedUser() {
+        StompHeaderAccessor accessor = connectWithCookieToken(jwtService.generateToken("john", "VIEWER", 0));
+
+        interceptor.preSend(message(accessor), channel);
+
+        assertThat(accessor.getUser()).isNotNull();
+        assertThat(accessor.getUser().getName()).isEqualTo("john");
+        assertThat(sessionRegistry.snapshot()).containsKey(SESSION_ID);
+    }
+
+    @Test
+    void connectWithRevokedTokenFromAuthCookieIsRejected() {
+        StompHeaderAccessor accessor = connectWithCookieToken(jwtService.generateToken("john", "VIEWER", 3));
+
+        assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
+                .isInstanceOf(BadCredentialsException.class);
+        assertThat(sessionRegistry.snapshot()).isEmpty();
+    }
+
+    @Test
+    void connectWithMalformedTokenFromAuthCookieIsRejected() {
+        StompHeaderAccessor accessor = connectWithCookieToken("not-a-jwt");
+
+        assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
+                .isInstanceOf(BadCredentialsException.class);
+    }
+
+    @Test
+    void bearerHeaderTakesPrecedenceOverAuthCookie() {
+        StompHeaderAccessor accessor = connectWithCookieToken(jwtService.generateToken("john", "VIEWER", 0));
+        accessor.addNativeHeader("Authorization", "Bearer not-a-jwt");
+
+        assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
+                .isInstanceOf(BadCredentialsException.class);
+    }
+
+    @Test
+    void connectWithEmptySessionAttributesIsRejected() {
+        StompHeaderAccessor accessor = accessor(StompCommand.CONNECT);
+        accessor.setSessionAttributes(new HashMap<>());
+
+        assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
+                .isInstanceOf(AuthenticationCredentialsNotFoundException.class);
     }
 
     @Test
