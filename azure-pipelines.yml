@@ -24,6 +24,11 @@ stages:
             env:
               DB_PASSWORD: ci-only-password
               JWT_SECRET: ci-only-secret-that-is-at-least-thirty-two-characters-long
+      - job: BackendDocker
+        steps:
+          - script: docker build --pull -t rmd-backend:ci .
+            workingDirectory: backend
+            displayName: Backend Docker image build
       - job: Agent
         steps:
           - task: UsePythonVersion@0
@@ -39,11 +44,42 @@ stages:
           - task: NodeTool@0
             inputs:
               versionSpec: '22.x'
-          - script: |
-              npm ci
-              npm run build
+          - script: npm ci
+            workingDirectory: frontend
+            displayName: Frontend install
+          - script: npm test -- --no-watch
+            workingDirectory: frontend
+            displayName: Frontend tests
+          - script: npm run build
             workingDirectory: frontend
             displayName: Frontend build
+      - job: SecretScan
+        steps:
+          - checkout: self
+            fetchDepth: 0
+          - script: |
+              docker run --rm \
+                -e GIT_CONFIG_COUNT=1 \
+                -e GIT_CONFIG_KEY_0=safe.directory \
+                -e GIT_CONFIG_VALUE_0=/repo \
+                -v "$(Build.SourcesDirectory):/repo" \
+                ghcr.io/gitleaks/gitleaks:v8.28.0 \
+                git /repo --config /repo/.gitleaks.toml --redact --verbose --no-banner
+            displayName: Secret scan of the whole Git history
+      - job: DependencyScan
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+          - script: |
+              docker run --rm \
+                -v "$(Build.SourcesDirectory)/backend:/src:ro" \
+                aquasec/trivy:0.65.0 \
+                fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
+            displayName: Backend dependency scan
+          - script: npm audit --omit=dev --audit-level=critical
+            workingDirectory: frontend
+            displayName: Frontend dependency scan
 
   - stage: Mirror
     dependsOn: Build
