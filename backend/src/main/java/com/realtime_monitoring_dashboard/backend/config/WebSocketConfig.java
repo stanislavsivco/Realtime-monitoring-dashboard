@@ -8,6 +8,7 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
+import com.realtime_monitoring_dashboard.backend.security.AuthCookieHandshakeInterceptor;
 import com.realtime_monitoring_dashboard.backend.security.SecurityConfig;
 import com.realtime_monitoring_dashboard.backend.security.StompAuthChannelInterceptor;
 
@@ -19,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final StompAuthChannelInterceptor stompAuthChannelInterceptor;
+    private final AuthCookieHandshakeInterceptor authCookieHandshakeInterceptor;
 
     @Value("${frontend.origin}")
     private String frontendOrigin;
@@ -27,6 +29,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
                 .setAllowedOrigins(SecurityConfig.parseOrigins(frontendOrigin).toArray(String[]::new))
+                .addInterceptors(authCookieHandshakeInterceptor)
                 .withSockJS();
     }
 

@@ -1,14 +1,19 @@
 package com.realtime_monitoring_dashboard.backend.controller;
 
 import com.realtime_monitoring_dashboard.backend.dto.AuthResponseDTO;
+import com.realtime_monitoring_dashboard.backend.dto.CsrfTokenDTO;
+import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
+import com.realtime_monitoring_dashboard.backend.security.AuthCookieService;
 import com.realtime_monitoring_dashboard.backend.service.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -17,20 +22,39 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final AuthCookieService authCookieService;
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponseDTO> register(@RequestBody @Valid RegisterRequestDTO request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
+        AuthResponseDTO response = authService.register(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.SET_COOKIE, authCookieService.create(response.getToken()).toString())
+                .body(response);
     }
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponseDTO> login(@RequestBody @Valid LoginRequestDTO request) {
-        return ResponseEntity.ok(authService.login(request));
+        AuthResponseDTO response = authService.login(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, authCookieService.create(response.getToken()).toString())
+                .body(response);
     }
 
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(Authentication authentication) {
         authService.logout(authentication.getName());
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, authCookieService.clear().toString())
+                .build();
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<CurrentUserDTO> me(Authentication authentication) {
+        return ResponseEntity.ok(authService.currentUser(authentication.getName()));
+    }
+
+    @GetMapping("/csrf")
+    public ResponseEntity<CsrfTokenDTO> csrf(CsrfToken csrfToken) {
+        return ResponseEntity.ok(new CsrfTokenDTO(csrfToken.getHeaderName(), csrfToken.getToken()));
     }
 }

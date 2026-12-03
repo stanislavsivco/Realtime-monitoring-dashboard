@@ -122,6 +122,8 @@ class ApiSecurityIntegrationTest {
             new Endpoint(HttpMethod.POST, "/api/auth/login", Access.PUBLIC, LOGIN_BODY),
             new Endpoint(HttpMethod.POST, "/api/auth/register", Access.PUBLIC, REGISTER_BODY),
             new Endpoint(HttpMethod.POST, "/api/auth/logout", Access.AUTHENTICATED, null),
+            new Endpoint(HttpMethod.GET, "/api/auth/me", Access.AUTHENTICATED, null),
+            new Endpoint(HttpMethod.GET, "/api/auth/csrf", Access.PUBLIC, null),
             new Endpoint(HttpMethod.GET, "/api/devices", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.POST, "/api/devices", Access.ADMIN, DEVICE_BODY),

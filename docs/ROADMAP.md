@@ -162,8 +162,23 @@
   - ADMIN endpoints GET /api/devices/blocked (id, deviceName, blockedAt, never the hash) and DELETE /api/devices/blocked/{id} to allow the machine again
   - The agent stops with a [Blocked] message on 403 and on other permanent registration errors (400, 401, 409), it keeps retrying on connection errors, 5xx, 408 and 429
   - Unit, PostgreSQL integration, concurrency, security matrix and agent tests extended
+- JWT in an HttpOnly cookie, backend part (branch 89_feature/httponly-cookie-auth):
+  - Login and register set the cookie access_token (HttpOnly, Secure, SameSite, Path=/, Max-Age = JWT_EXPIRATION_MS), JavaScript can no longer read the token, so an XSS bug cannot steal it
+  - SameSite and Secure come from AUTH_COOKIE_SAME_SITE (Strict, Lax, None, default Lax) and AUTH_COOKIE_SECURE (default true), the backend refuses to start with None and Secure false
+  - JwtAuthenticationFilter reads the token from the Authorization header first and from the cookie second
+  - CSRF protection with Spring Security (CookieCsrfTokenRepository): a POST, PUT, PATCH or DELETE that is authenticated by the cookie needs the X-XSRF-TOKEN header, otherwise 403 "Missing or invalid CSRF token". The XSRF-TOKEN cookie has the same Secure and SameSite settings
+  - GET /api/auth/csrf (public) returns headerName and token, GET /api/auth/me returns username and role of the logged-in user (the frontend needs it after a page reload because it cannot read the cookie)
+  - POST /api/auth/logout also deletes the cookie (Max-Age=0)
+  - CORS allows credentials, only for FRONTEND_ORIGIN as before
+  - WebSocket: AuthCookieHandshakeInterceptor copies the cookie token from the /ws handshake, STOMP CONNECT accepts it when there is no Authorization header. The origin check on /ws stays the protection against cross-site WebSocket hijacking
+  - 403 from the security filters is written as JSON ErrorResponse (RestAccessDeniedHandler)
+  - Transition period: the token is still in the login and register response body and the Bearer header still works without a CSRF token, so the current frontend keeps working until it switches to the cookie
+  - Tests: AuthCookieServiceTest, AuthCookieHandshakeInterceptorTest, CookieAuthIntegrationTest (PostgreSQL, cookie, CSRF, logout, CORS), WebSocketCookieAuthIntegrationTest (real server and STOMP client), AuthControllerTest, AuthServiceTest, StompAuthChannelInterceptorTest and the security matrix extended
 
 ## Planned
+- Frontend (Peter): switch to the HttpOnly cookie. withCredentials on every request, GET /api/auth/csrf at startup and X-XSRF-TOKEN on every POST, PUT, PATCH and DELETE, GET /api/auth/me instead of reading username and role from localStorage, nothing about the token in localStorage, WebSocket without the Authorization header
+- Render: set AUTH_COOKIE_SAME_SITE=None on the backend, because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
+- After the frontend switched to the cookie: remove the token from the login and register response body, stop accepting the Bearer header for users and require CSRF on every POST, PUT, PATCH and DELETE except the agent endpoints
 - Frontend: page with blocked devices (GET /api/devices/blocked, Unblock button calls DELETE /api/devices/blocked/{id}), and the delete confirmation should say that an agent device will be blocked
 - Health endpoint (Spring Boot Actuator, only /actuator/health public) for the Render health check and a docker-compose healthcheck
 - Lock the device row during ingest and the offline check, so a metric arriving at the same moment cannot be overwritten by OFFLINE (it heals itself with the next metric today)
