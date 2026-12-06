@@ -83,7 +83,7 @@
   - DataSeeder log fixed (it said "seeding continues" while it skipped seeding)
   - Rate limiting per IP address: POST /api/auth/login 10 per minute, POST /api/auth/register 5 per hour (configurable), 429 with Retry-After and ErrorResponse (AuthRateLimitFilter, RateLimiter)
   - server.forward-headers-strategy native: the client IP is taken from X-Forwarded-For only behind an internal proxy, so the header cannot be spoofed from outside
-  - New variables documented in .env.example, tests for retention (unit + H2), simulation switch, rate limiter and filter
+  - New variables documented in .env.example, tests for retention (unit + PostgreSQL), simulation switch, rate limiter and filter
 - Local database credentials from .env (PR 51, Stano):
   - docker-compose.local-db.yml reads LOCAL_DB_USERNAME and LOCAL_DB_PASSWORD, Compose stops when they are missing
   - .env.example explains how to run with Neon or the local database, including down -v after a password change
@@ -98,7 +98,7 @@
   - WebSocketSessionMonitor checks open sessions every 30 seconds and closes those whose token expired or was revoked or whose user no longer exists, the client gets a STOMP ERROR frame
   - token_version has a database default of 0, so ddl-auto can add it to existing users
   - The frontend must call POST /api/auth/logout on Sign out, with the Authorization header
-  - Unit tests, TokenRevocationIntegrationTest (H2)
+  - Unit tests, TokenRevocationIntegrationTest (PostgreSQL)
 - Fix API edge cases (branch 77_feature/fix-api-edge-cases):
   - GET /api/devices/{id}/metrics applies startDate or endDate on its own, before it ignored a single date
   - /metrics and /analytics return 404 for a device that does not exist
@@ -106,7 +106,7 @@
   - Devices created through POST /api/devices start OFFLINE with simulated = false, status is removed from CreateDeviceRequestDTO, a status sent by a client is ignored
   - Unused getMetricsByDeviceId and getActiveAlerts with their queries removed
   - Docker build uses -DskipTests, tests run in the pipeline and locally
-  - ApiEdgeCasesIntegrationTest (full application, H2)
+  - ApiEdgeCasesIntegrationTest (full application, PostgreSQL)
 - Alert when a device goes offline (branch 76_feature/alert-when-device-goes-offline):
   - checkOfflineDevices resolves old alerts and creates one CRITICAL alert, broadcast to /topic/alerts, the next metric resolves it through the normal status logic
   - A device that never sent a metric goes OFFLINE without an alert, it did not fail
@@ -114,7 +114,7 @@
   - A failure on one device no longer stops the check for the others
   - Alert messages are cut to 255 characters, a long device name no longer loses the metric or blocks the alert
   - Index idx_alerts_device_resolved on alerts (device_id, resolved)
-  - Unit tests and OfflineAlertIntegrationTest (H2)
+  - Unit tests and OfflineAlertIntegrationTest (PostgreSQL)
 - Frontend login (PR 55, Peter Supinsky):
   - authGuard on dashboard, device detail, alerts and admin routes, logged-in user is redirected away from login
   - Sign out button, the interceptor logs out, closes the WebSocket and redirects to login on 401
@@ -125,20 +125,27 @@
   - Agent endpoints need a valid X-Agent-Key (a JWT does not replace it, the key does not open user endpoints)
   - Malformed, foreign-signed and expired tokens, deleted users and a Basic header are treated as anonymous, the role claim in the token is ignored, a demoted admin loses access with the same token
   - Unknown paths require authentication
-  - RegisterRoleIntegrationTest (real AuthService and H2): registration with "role": "ADMIN" or similar fields in the body still creates a VIEWER
+  - RegisterRoleIntegrationTest (real AuthService and PostgreSQL): registration with "role": "ADMIN" or similar fields in the body still creates a VIEWER
 - Recalculate device status after threshold change (branch 68_feature/recalculate-status-after-threshold-change):
   - ThresholdService publishes ThresholdUpdatedEvent after saving, MetricService listens and recalculates the status from the latest metric with the same status and alert logic as for a new metric
   - Status change is saved, old alerts are resolved, a WARNING or CRITICAL alert is created and the device is broadcast to /topic/devices right away
   - OFFLINE devices, devices without metrics and devices whose latest metric is older than 30 seconds are left unchanged, no metric is stored and no alert is duplicated
-  - Unit tests and ThresholdStatusIntegrationTest (H2, real Spring event wiring)
+  - Unit tests and ThresholdStatusIntegrationTest (PostgreSQL, real Spring event wiring)
 - Agent unit tests (72-Python-agent-unit-tests):
   - Covers configuration (missing or blank AGENT_API_KEY exits, defaults), machine ID, registration payload and headers, cached device ID, latency, network Mbps (first sample, zero elapsed time, counter reset), collected metrics contract and the main loop
   - Main loop is checked for correct ingest payload, key header and timeout, survival of backend outages, timeouts and unexpected errors, no re-registration on 400, 401, 403 and 500, and re-registration after 404 (also when the backend is down during re-registration and when the cache file is already gone)
   - Tests never touch the real .device_id or .machine_id and need no network
 - Backend integration tests run on PostgreSQL (Testcontainers, support/PostgresTestDatabase) instead of H2:
-  - DeviceServiceIntegrationTest, MetricRetentionIntegrationTest, ThresholdStatusIntegrationTest, ApiSecurityIntegrationTest and RegisterRoleIntegrationTest use the production dialect and ddl-auto from application.yaml. H2 was removed from pom.xml
+  - Every Spring integration test (DeviceServiceIntegrationTest, MetricRetentionIntegrationTest, ThresholdStatusIntegrationTest, OfflineAlertIntegrationTest, TokenRevocationIntegrationTest, ApiEdgeCasesIntegrationTest, ApiSecurityIntegrationTest, RegisterRoleIntegrationTest and the new ones below) uses the production dialect and ddl-auto from application.yaml. H2 was removed from pom.xml
   - One PostgreSQL container per test run, every Spring context gets its own empty database
   - PostgreSQL 18.6 in the tests (PostgresTestDatabase) and in docker-compose.local-db.yml. The image of version 18 stores data under /var/lib/postgresql, so the local volume is mounted there and renamed to pgdata18
+  - PostgresQueryIntegrationTest: alert filter with null and non-null parameters, paging, totals and sort order, metric history bounds (between, from, to), latest metric, metric summary (interval, other devices, empty interval returns null aggregates), unique threshold per device and unique username. Usernames differing only in case are accepted by the database and make findByUsernameIgnoreCase fail, to be closed by the Flyway index on lower(username), then this test changes
+  - PostgresConcurrencyIntegrationTest: pessimistic lock of the last admin rule, two admins demoted at the same time, concurrent registration of the same hostname
+  - HibernateSchemaIntegrationTest: indexes idx_metrics_timestamp, idx_metrics_device_timestamp and idx_alerts_device_resolved with column order, unique constraints, @ColumnDefault values and NOT NULL
+  - LegacySchemaMigrationIntegrationTest: ddl-auto update on tables that already have rows adds token_version (0) and simulated (true) to existing users and devices, but does not add the unique constraints (users.username, devices.name) to those existing tables
+  - DuplicateDeviceNamesSchemaIntegrationTest: an existing devices table with duplicate names still starts and keeps its rows
+  - PostgresTestDatabase starts the container with max_connections=500, every cached Spring context keeps its own connection pool and the default 100 was exceeded
+  - SchemaInspector (support) reads indexes, constraints and defaults from the PostgreSQL catalog, PostgresTestDatabase.registerWithSetup prepares a legacy schema before the context starts
 - Playwright end-to-end tests in e2e/ (scenarios T1 to T18 of the automated test plan):
   - tests/login.spec.ts: T1 to T6 and T9 (redirects, empty fields, wrong credentials, sign in by button and Enter, reload, sign out and Back, invalid token)
   - tests/roles.spec.ts: T7, T8 and T10 (ADMIN and VIEWER navbar, guards for /devices and /admin, role change after re-login)
@@ -146,7 +153,7 @@
   - tests/dashboard.spec.ts: T17 and T18 (categories and detail, a second session follows add, edit and delete)
   - A setup project signs in once as ADMIN and VIEWER and stores the sessions in e2e/.auth. Credentials come from RMD_* environment variables or e2e/.env, never from code
   - Each test creates its own device with an e2e- prefix and deletes it afterwards, also on failure. Simulated devices are never touched
-  - Not yet wired into azure-pipelines.yml, it needs the whole app running and a VIEWER account
+  - Run by the E2E job in azure-pipelines.yml: docker compose with the local database and the backend, ng serve for the frontend, the VIEWER account is created by POST /api/auth/register, ci-only passwords, LOGIN_RATE_LIMIT_PER_MINUTE=100 and SIMULATION_ENABLED=false, the HTML report and the traces are published as pipeline artifacts when a test fails
 - UTC timestamps and admin password check:
   - The backend runs in UTC (BackendApplication), so stored times no longer depend on the machine and there is no daylight saving jump
   - MetricDTO and AlertDTO return timestamp as Instant with a Z suffix (for example 2026-11-10T12:00:00Z), the browser converts it to local time, before the UI showed UTC times as local time on Render (one or two hours off)
@@ -174,6 +181,13 @@
   - 403 from the security filters is written as JSON ErrorResponse (RestAccessDeniedHandler)
   - Transition period: the token is still in the login and register response body and the Bearer header still works without a CSRF token, so the current frontend keeps working until it switches to the cookie
   - Tests: AuthCookieServiceTest, AuthCookieHandshakeInterceptorTest, CookieAuthIntegrationTest (PostgreSQL, cookie, CSRF, logout, CORS), WebSocketCookieAuthIntegrationTest (real server and STOMP client), AuthControllerTest, AuthServiceTest, StompAuthChannelInterceptorTest and the security matrix extended
+- CI checks (branch: Add frontend tests, Docker build and security scanning to CI)
+  - Frontend: npm test -- --no-watch runs before npm run build, the 8 generated spec stubs were rewritten into real tests (the websocket spec imported a class that does not exist, so the whole run could not compile)
+  - Backend: docker build of backend/Dockerfile in its own job, backend/.dockerignore keeps target/ and .git out of the build context
+  - Secrets: gitleaks scans the whole Git history (checkout with fetchDepth 0), .gitleaks.toml allows .env.example templates, the ci-only placeholders and the fake JWT secret of the unit tests
+  - Dependencies: Trivy on backend/pom.xml fails the build on HIGH or CRITICAL (only vulnerabilities with a fix), npm audit --omit=dev on the frontend fails only on CRITICAL because @angular/router 21.2.x has 3 high SSR advisories and the app does not use SSR, raise it back to high after the Angular patch update
+  - Scanner versions (gitleaks v8.28.0, Trivy 0.65.0) are pinned in azure-pipelines.yml and need an occasional bump
+  - E2E job: the Playwright tests T1 to T18 run on every build against the whole stack, a failing e2e test blocks the Mirror stage
 
 ## Planned
 - Frontend (Peter): switch to the HttpOnly cookie. withCredentials on every request, GET /api/auth/csrf at startup and X-XSRF-TOKEN on every POST, PUT, PATCH and DELETE, GET /api/auth/me instead of reading username and role from localStorage, nothing about the token in localStorage, WebSocket without the Authorization header
@@ -187,12 +201,12 @@
 - Endpoint for a user to change their own password (increase tokenVersion afterwards)
 - Entities Device, Metric, Alert and Threshold use Lombok @Data, the Device.metrics and Metric.device pair makes toString, equals and hashCode recurse, switch to @Getter/@Setter and drop the unused Device.metrics list (after the documentation branch is merged)
 - Repository hygiene: .gitignore, .gitattributes, remove tracked junk
-- Pipeline: build and test stages, secret scanning, branch policies on main
+- Pipeline: branch policies on main
 - Frontend: role-aware UI, threshold management, analytics
 - Predictive trend engine
 - Simulation mode: smooth random-walk metrics with scripted incidents, "Simulated" badge in the UI
 - Deployment (Render, later Oracle Cloud or Azure) with environment variables
-- Database migrations (Flyway) instead of ddl-auto update, including a unique index on lower(username) and unique devices.name (ddl-auto skips the constraint silently if duplicate names already exist)
+- Database migrations (Flyway) instead of ddl-auto update, including a unique index on lower(username) and unique devices.name (ddl-auto does not add unique constraints to tables that already exist, verified in LegacySchemaMigrationIntegrationTest, so check pg_constraint on Neon and clean duplicate names before the migration)
 
 ## Ideas
 - (add new ideas here)

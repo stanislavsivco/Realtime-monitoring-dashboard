@@ -53,6 +53,121 @@ stages:
           - script: npm run build
             workingDirectory: frontend
             displayName: Frontend build
+      - job: E2E
+        timeoutInMinutes: 30
+        variables:
+          E2E_ADMIN_USERNAME: admin
+          E2E_ADMIN_PASSWORD: ci-only-admin-password
+          E2E_VIEWER_USERNAME: ci-viewer
+          E2E_VIEWER_PASSWORD: ci-only-viewer-password
+          E2E_DB_PASSWORD: ci-only-db-password
+          E2E_JWT_SECRET: ci-only-secret-that-is-at-least-thirty-two-characters-long
+          E2E_AGENT_API_KEY: ci-only-agent-key-that-is-at-least-thirty-two-characters-long
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+          - script: |
+              cat > .env <<EOF
+              DB_URL=
+              DB_USERNAME=postgres
+              DB_PASSWORD=
+              LOCAL_DB_USERNAME=postgres
+              LOCAL_DB_PASSWORD=$(E2E_DB_PASSWORD)
+              JWT_SECRET=$(E2E_JWT_SECRET)
+              ADMIN_USERNAME=$(E2E_ADMIN_USERNAME)
+              ADMIN_PASSWORD=$(E2E_ADMIN_PASSWORD)
+              FRONTEND_ORIGIN=http://localhost:4200
+              AUTH_COOKIE_SAME_SITE=Lax
+              AUTH_COOKIE_SECURE=true
+              AGENT_API_KEY=$(E2E_AGENT_API_KEY)
+              SIMULATION_ENABLED=false
+              LOGIN_RATE_LIMIT_PER_MINUTE=100
+              REGISTER_RATE_LIMIT_PER_HOUR=20
+              FORWARD_HEADERS_STRATEGY=none
+              EOF
+            workingDirectory: devops
+            displayName: E2E environment file
+          - script: |
+              docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d db
+              for i in `seq 1 30`; do
+                if docker exec rmd-db pg_isready -h 127.0.0.1 -U postgres -d rmd > /dev/null 2>&1; then
+                  exit 0
+                fi
+                sleep 2
+              done
+              echo "The database did not start"
+              exit 1
+            workingDirectory: devops
+            displayName: E2E database
+          - script: |
+              docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build backend
+              for i in `seq 1 90`; do
+                code=`curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/devices`
+                if [ "$code" != "000" ]; then
+                  exit 0
+                fi
+                sleep 2
+              done
+              echo "The backend did not start"
+              exit 1
+            workingDirectory: devops
+            displayName: E2E backend
+          - script: npm ci
+            workingDirectory: frontend
+            displayName: E2E frontend install
+          - script: |
+              nohup npm start > ../ng-serve.log 2>&1 &
+              for i in `seq 1 90`; do
+                code=`curl -s -o /dev/null -w '%{http_code}' http://localhost:4200`
+                if [ "$code" = "200" ]; then
+                  exit 0
+                fi
+                sleep 2
+              done
+              echo "The frontend did not start"
+              exit 1
+            workingDirectory: frontend
+            displayName: E2E frontend
+            env:
+              NG_CLI_ANALYTICS: 'false'
+          - script: |
+              curl --fail-with-body -s -X POST http://localhost:8080/api/auth/register \
+                -H 'Content-Type: application/json' \
+                -d '{"username":"$(E2E_VIEWER_USERNAME)","password":"$(E2E_VIEWER_PASSWORD)"}'
+            displayName: E2E viewer account
+          - script: npm ci
+            workingDirectory: e2e
+            displayName: E2E install
+          - script: npx playwright install --with-deps chromium
+            workingDirectory: e2e
+            displayName: E2E browser install
+          - script: npx playwright test
+            workingDirectory: e2e
+            displayName: E2E tests
+            env:
+              RMD_ADMIN_USERNAME: $(E2E_ADMIN_USERNAME)
+              RMD_ADMIN_PASSWORD: $(E2E_ADMIN_PASSWORD)
+              RMD_VIEWER_USERNAME: $(E2E_VIEWER_USERNAME)
+              RMD_VIEWER_PASSWORD: $(E2E_VIEWER_PASSWORD)
+          - script: |
+              docker compose -f docker-compose.yml -f docker-compose.local-db.yml logs --tail 200
+              tail -n 100 ../ng-serve.log
+            workingDirectory: devops
+            displayName: E2E stack logs
+            condition: failed()
+          - task: PublishPipelineArtifact@1
+            condition: failed()
+            continueOnError: true
+            inputs:
+              targetPath: e2e/playwright-report
+              artifact: e2e-report
+          - task: PublishPipelineArtifact@1
+            condition: failed()
+            continueOnError: true
+            inputs:
+              targetPath: e2e/test-results
+              artifact: e2e-traces
       - job: SecretScan
         steps:
           - checkout: self
