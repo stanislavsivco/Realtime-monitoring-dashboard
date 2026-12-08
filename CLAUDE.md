@@ -41,6 +41,7 @@ Real-time monitoring of network devices. School project for the Deutsche Telekom
 - Agent tests: python -m unittest agentTests -v (run in agent/, no extra dependencies)
 - Frontend unit tests: npm test -- --no-watch (run in frontend/, Vitest with jsdom, no browser needed)
 - Frontend e2e tests: npx playwright test (run in e2e/, the whole app must be running, setup in e2e/README.md)
+- Load test: k6 run loadtest/ingest.js (50, 100 and 500 agents, run it only against a local stack, setup in loadtest/README.md)
 
 ## Roadmap
 @docs/ROADMAP.md
