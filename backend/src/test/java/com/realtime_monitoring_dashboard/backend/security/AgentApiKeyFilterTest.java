@@ -36,6 +36,29 @@ class AgentApiKeyFilterTest {
     }
 
     @Test
+    void detailsEndpointRequiresTheKey() throws Exception {
+        MockHttpServletRequest withoutKey = new MockHttpServletRequest("PUT", "/api/devices/details");
+        MockFilterChain blocked = new MockFilterChain();
+        assertThat(run(withoutKey, blocked).getStatus()).isEqualTo(401);
+        assertThat(blocked.getRequest()).isNull();
+
+        MockHttpServletRequest withKey = new MockHttpServletRequest("PUT", "/api/devices/details");
+        withKey.addHeader(AgentApiKeyFilter.HEADER, KEY);
+        MockFilterChain passed = new MockFilterChain();
+        assertThat(run(withKey, passed).getStatus()).isEqualTo(200);
+        assertThat(passed.getRequest()).isNotNull();
+    }
+
+    @Test
+    void userDetailsEndpointOfOneDeviceIsNotAnAgentPath() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/devices/1/details");
+        MockFilterChain chain = new MockFilterChain();
+
+        assertThat(run(request, chain).getStatus()).isEqualTo(200);
+        assertThat(chain.getRequest()).isNotNull();
+    }
+
+    @Test
     void missingKeyReturns401WithJsonBody() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/register");
         MockFilterChain chain = new MockFilterChain();

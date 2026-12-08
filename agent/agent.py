@@ -5,6 +5,7 @@ import time
 import socket
 import platform
 import uuid
+from datetime import datetime, timezone
 import psutil
 import requests
 
@@ -25,6 +26,11 @@ DEVICE_ID_FILE = os.path.join(AGENT_DIR, ".device_id")
 MACHINE_ID_FILE = os.path.join(AGENT_DIR, ".machine_id")
 MACHINE_ID_APP = "realtime-monitoring-dashboard"
 RETRYABLE_CLIENT_ERRORS = (408, 429)
+AGENT_VERSION = "1.1.0"
+DETAILS_INTERVAL_SECONDS = 3600
+DETAILS_RETRY_SECONDS = 60
+MAX_DISKS = 64
+SKIPPED_FILESYSTEMS = ("squashfs",)
 
 _last_net_io = None
 _last_net_time = None
@@ -173,6 +179,79 @@ def collect_metrics(device_id):
     }
 
 
+def limit_text(value, max_length):
+    if not value:
+        return None
+    return value.strip()[:max_length] or None
+
+
+def get_ip_address():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            udp.connect(("1.1.1.1", 80))
+            return udp.getsockname()[0]
+    except OSError:
+        return None
+
+
+def get_disks():
+    disks = []
+    seen = set()
+    for partition in psutil.disk_partitions(all=False):
+        mountpoint = partition.mountpoint
+        if (mountpoint in seen or len(mountpoint) > 255 or "cdrom" in partition.opts
+                or partition.fstype in SKIPPED_FILESYSTEMS):
+            continue
+        try:
+            total = psutil.disk_usage(mountpoint).total
+        except OSError:
+            continue
+        seen.add(mountpoint)
+        disks.append({"mountpoint": mountpoint, "totalBytes": total})
+    return disks[:MAX_DISKS]
+
+
+def collect_details(device_id):
+    boot_time = datetime.fromtimestamp(psutil.boot_time(), timezone.utc)
+    return {
+        "deviceId": device_id,
+        "osName": limit_text(platform.system(), 100) or "Unknown",
+        "osRelease": limit_text(platform.release(), 100),
+        "osVersion": limit_text(platform.version(), 255),
+        "architecture": limit_text(platform.machine(), 50),
+        "cpuLogicalCores": psutil.cpu_count() or 1,
+        "cpuPhysicalCores": psutil.cpu_count(logical=False),
+        "ramTotalBytes": psutil.virtual_memory().total,
+        "disks": get_disks(),
+        "bootTime": boot_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ipAddress": get_ip_address(),
+        "agentVersion": AGENT_VERSION,
+        "pythonVersion": platform.python_version()
+    }
+
+
+def send_details(device_id):
+    try:
+        payload = collect_details(device_id)
+        response = requests.put(
+            f"{BACKEND_BASE_URL}/details",
+            json=payload,
+            headers={"Content-Type": "application/json", "X-Agent-Key": AGENT_API_KEY},
+            timeout=10
+        )
+    except Exception as e:
+        print(f"[Details failed] {e}")
+        return False
+
+    if response.status_code in (200, 204):
+        print(f"[Details] {payload['osName']} {payload['osRelease'] or ''} | "
+              f"{payload['cpuLogicalCores']} cores | {len(payload['disks'])} disks")
+        return True
+
+    print(f"[Details rejected {response.status_code}] {response.text}")
+    return False
+
+
 def main():
     print("Hardware Agent starting...")
     device_id = load_or_register_device_id()
@@ -180,7 +259,13 @@ def main():
     ingest_url = f"{BACKEND_BASE_URL}/ingest"
     print(f"Sending metrics for Device ID {device_id} to: {ingest_url} every {INTERVAL_SECONDS}s\n")
 
+    next_details_at = 0.0
+
     while True:
+        if time.monotonic() >= next_details_at:
+            sent = send_details(device_id)
+            next_details_at = time.monotonic() + (DETAILS_INTERVAL_SECONDS if sent else DETAILS_RETRY_SECONDS)
+
         try:
             payload = collect_metrics(device_id)
             response = requests.post(
@@ -201,6 +286,7 @@ def main():
                 if os.path.exists(DEVICE_ID_FILE):
                     os.remove(DEVICE_ID_FILE)
                 device_id = load_or_register_device_id()
+                next_details_at = 0.0
             else:
                 print(f"[Error {response.status_code}] Backend rejected metrics: {response.text}")
 

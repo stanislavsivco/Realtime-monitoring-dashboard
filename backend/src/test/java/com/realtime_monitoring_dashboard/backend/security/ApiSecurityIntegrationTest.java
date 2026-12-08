@@ -49,6 +49,7 @@ import com.realtime_monitoring_dashboard.backend.model.User;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
 import com.realtime_monitoring_dashboard.backend.service.AlertService;
 import com.realtime_monitoring_dashboard.backend.service.AuthService;
+import com.realtime_monitoring_dashboard.backend.service.DeviceDetailsService;
 import com.realtime_monitoring_dashboard.backend.service.DeviceService;
 import com.realtime_monitoring_dashboard.backend.service.MetricService;
 import com.realtime_monitoring_dashboard.backend.service.ThresholdService;
@@ -97,6 +98,10 @@ class ApiSecurityIntegrationTest {
     private static final String INGEST_BODY = """
             {"deviceId": 1, "cpu": 10, "ram": 20, "disk": 30}
             """;
+    private static final String DETAILS_BODY = """
+            {"deviceId": 1, "osName": "Linux", "cpuLogicalCores": 4, "ramTotalBytes": 8589934592,
+             "disks": [], "bootTime": "2026-12-01T08:00:00Z"}
+            """;
 
     private enum Access { PUBLIC, AGENT, AUTHENTICATED, ADMIN }
 
@@ -133,6 +138,8 @@ class ApiSecurityIntegrationTest {
             new Endpoint(HttpMethod.DELETE, "/api/devices/blocked/{id}", Access.ADMIN, null),
             new Endpoint(HttpMethod.POST, "/api/devices/register", Access.AGENT, AGENT_REGISTER_BODY),
             new Endpoint(HttpMethod.POST, "/api/devices/ingest", Access.AGENT, INGEST_BODY),
+            new Endpoint(HttpMethod.PUT, "/api/devices/details", Access.AGENT, DETAILS_BODY),
+            new Endpoint(HttpMethod.GET, "/api/devices/{id}/details", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/metrics", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/metrics/latest", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/analytics", Access.AUTHENTICATED, null),
@@ -196,6 +203,8 @@ class ApiSecurityIntegrationTest {
     @MockitoBean
     private DeviceService deviceService;
     @MockitoBean
+    private DeviceDetailsService deviceDetailsService;
+    @MockitoBean
     private MetricService metricService;
     @MockitoBean
     private ThresholdService thresholdService;
@@ -246,7 +255,7 @@ class ApiSecurityIntegrationTest {
     }
 
     private void assertServicesUntouched() {
-        verifyNoInteractions(alertService, authService, deviceService, thresholdService, userService);
+        verifyNoInteractions(alertService, authService, deviceService, deviceDetailsService, thresholdService, userService);
         assertThat(mockingDetails(metricService).getInvocations())
                 .allSatisfy(invocation -> assertThat(invocation.getMethod().getName()).isEqualTo("checkOfflineDevices"));
     }
@@ -460,5 +469,13 @@ class ApiSecurityIntegrationTest {
                         .header(AgentApiKeyFilter.HEADER, AGENT_KEY)
                         .contentType(MediaType.APPLICATION_JSON).content(INGEST_BODY))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    void detailsWithValidAgentKeyReturns204() throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.put("/api/devices/details")
+                        .header(AgentApiKeyFilter.HEADER, AGENT_KEY)
+                        .contentType(MediaType.APPLICATION_JSON).content(DETAILS_BODY))
+                .andExpect(status().isNoContent());
     }
 }

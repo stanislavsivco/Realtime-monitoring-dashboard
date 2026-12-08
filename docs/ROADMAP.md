@@ -188,8 +188,18 @@
   - Dependencies: Trivy on backend/pom.xml fails the build on HIGH or CRITICAL (only vulnerabilities with a fix), npm audit --omit=dev on the frontend fails only on CRITICAL because @angular/router 21.2.x has 3 high SSR advisories and the app does not use SSR, raise it back to high after the Angular patch update
   - Scanner versions (gitleaks v8.28.0, Trivy 0.65.0) are pinned in azure-pipelines.yml and need an occasional bump
   - E2E job: the Playwright tests T1 to T18 run on every build against the whole stack, a failing e2e test blocks the Mirror stage
+- Device details from the agent (branch 94_feature/device-details):
+  - The agent sends details that work the same on Windows, Linux and macOS: OS name, release and version, architecture, logical and physical CPU cores, total RAM, disks (mount point and size), boot time, main IP address, agent and Python version
+  - Not collected on purpose: CPU model and frequency (empty or missing on some systems), MAC address (personal identifier, the machine is already recognized by the hashed machine ID)
+  - PUT /api/devices/details with X-Agent-Key (deviceId in the body like /ingest), 204. Sent after start, every hour, after re-registration and 60 seconds after a failed attempt. A failure never stops the metrics
+  - GET /api/devices/{id}/details for logged-in users, 404 when the device does not exist or has not reported its details yet
+  - Table device_details (one row per device, overwritten on every report, server-set updated_at) and device_detail_disks (@ElementCollection with disk_order). Deleting a device deletes its details first
+  - Validation: required OS name, cores, RAM, disks and boot time, text lengths, positive numbers, at most 4096 cores and 64 disks, IP with hex digits, dots and colons only. The agent cuts long texts and skips CD drives, snap images, duplicate and unreadable mount points
+  - Tests: DeviceDetailsServiceTest, DeviceDetailsControllerTest, DeviceDetailsRequestDTOValidationTest, DeviceDetailsIntegrationTest (PostgreSQL), schema, security matrix and agent tests extended
 
 ## Planned
+- Frontend (Peter): show the device details on the device detail page (GET /api/devices/{id}/details, uptime from bootTime, 404 means "no details yet")
+- More device data, OS specific: CPU temperature (Linux only), battery, CPU model and serial number (WMI on Windows, /sys/class/dmi on Linux), per-core CPU and swap as new metrics
 - Frontend (Peter): switch to the HttpOnly cookie. withCredentials on every request, GET /api/auth/csrf at startup and X-XSRF-TOKEN on every POST, PUT, PATCH and DELETE, GET /api/auth/me instead of reading username and role from localStorage, nothing about the token in localStorage, WebSocket without the Authorization header
 - Render: set AUTH_COOKIE_SAME_SITE=None on the backend, because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
 - After the frontend switched to the cookie: remove the token from the login and register response body, stop accepting the Bearer header for users and require CSRF on every POST, PUT, PATCH and DELETE except the agent endpoints
