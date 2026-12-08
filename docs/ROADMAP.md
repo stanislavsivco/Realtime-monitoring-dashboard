@@ -188,6 +188,12 @@
   - Dependencies: Trivy on backend/pom.xml fails the build on HIGH or CRITICAL (only vulnerabilities with a fix), npm audit --omit=dev on the frontend fails only on CRITICAL because @angular/router 21.2.x has 3 high SSR advisories and the app does not use SSR, raise it back to high after the Angular patch update
   - Scanner versions (gitleaks v8.28.0, Trivy 0.65.0) are pinned in azure-pipelines.yml and need an occasional bump
   - E2E job: the Playwright tests T1 to T18 run on every build against the whole stack, a failing e2e test blocks the Mirror stage
+- Load test for the metric ingest (k6, loadtest/ingest.js):
+  - Every simulated agent registers once (POST /api/devices/register) and then sends one sample every 5 seconds (POST /api/devices/ingest) with the X-Agent-Key header, like agent/agent.py
+  - Scenarios of 50, 100 and 500 agents run one after another (ramp up 30 s, 2 minutes at the full load, ramp down), AGENTS selects other numbers
+  - Per scenario thresholds on p(95) and p(99) of the response time (500 and 1000 ms) and on the share of failed requests (1 %), they are a starting point until the first real run
+  - The agents share a fixed set of devices selected by SEED, so repeated runs do not create new devices
+  - Not part of azure-pipelines.yml, a shared CI runner gives noisy numbers and 500 agents would load it too much. Run it by hand against a local stack, see loadtest/README.md
 - Device details from the agent (branch 94_feature/device-details):
   - The agent sends details that work the same on Windows, Linux and macOS: OS name, release and version, architecture, logical and physical CPU cores, total RAM, disks (mount point and size), boot time, main IP address, agent and Python version
   - Not collected on purpose: CPU model and frequency (empty or missing on some systems), MAC address (personal identifier, the machine is already recognized by the hashed machine ID)
