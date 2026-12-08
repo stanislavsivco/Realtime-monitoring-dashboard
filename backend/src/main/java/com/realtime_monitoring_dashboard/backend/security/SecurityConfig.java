@@ -73,6 +73,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers("/ws/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/devices/register", "/api/devices/ingest").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/devices/details").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(new AuthRateLimitFilter(

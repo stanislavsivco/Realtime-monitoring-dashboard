@@ -20,7 +20,8 @@ public class AgentApiKeyFilter extends OncePerRequestFilter {
 
     private static final Set<String> PROTECTED_PATHS = Set.of(
             "/api/devices/register",
-            "/api/devices/ingest"
+            "/api/devices/ingest",
+            "/api/devices/details"
     );
 
     private final byte[] expectedKey;

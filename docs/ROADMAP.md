@@ -194,8 +194,18 @@
   - Per scenario thresholds on p(95) and p(99) of the response time (500 and 1000 ms) and on the share of failed requests (1 %), they are a starting point until the first real run
   - The agents share a fixed set of devices selected by SEED, so repeated runs do not create new devices
   - Not part of azure-pipelines.yml, a shared CI runner gives noisy numbers and 500 agents would load it too much. Run it by hand against a local stack, see loadtest/README.md
+- Device details from the agent (branch 94_feature/device-details):
+  - The agent sends details that work the same on Windows, Linux and macOS: OS name, release and version, architecture, logical and physical CPU cores, total RAM, disks (mount point and size), boot time, main IP address, agent and Python version
+  - Not collected on purpose: CPU model and frequency (empty or missing on some systems), MAC address (personal identifier, the machine is already recognized by the hashed machine ID)
+  - PUT /api/devices/details with X-Agent-Key (deviceId in the body like /ingest), 204. Sent after start, every hour, after re-registration and 60 seconds after a failed attempt. A failure never stops the metrics
+  - GET /api/devices/{id}/details for logged-in users, 404 when the device does not exist or has not reported its details yet
+  - Table device_details (one row per device, overwritten on every report, server-set updated_at) and device_detail_disks (@ElementCollection with disk_order). Deleting a device deletes its details first
+  - Validation: required OS name, cores, RAM, disks and boot time, text lengths, positive numbers, at most 4096 cores and 64 disks, IP with hex digits, dots and colons only. The agent cuts long texts and skips CD drives, snap images, duplicate and unreadable mount points
+  - Tests: DeviceDetailsServiceTest, DeviceDetailsControllerTest, DeviceDetailsRequestDTOValidationTest, DeviceDetailsIntegrationTest (PostgreSQL), schema, security matrix and agent tests extended
 
 ## Planned
+- Frontend (Peter): show the device details on the device detail page (GET /api/devices/{id}/details, uptime from bootTime, 404 means "no details yet")
+- More device data, OS specific: CPU temperature (Linux only), battery, CPU model and serial number (WMI on Windows, /sys/class/dmi on Linux), per-core CPU and swap as new metrics
 - Frontend (Peter): switch to the HttpOnly cookie. withCredentials on every request, GET /api/auth/csrf at startup and X-XSRF-TOKEN on every POST, PUT, PATCH and DELETE, GET /api/auth/me instead of reading username and role from localStorage, nothing about the token in localStorage, WebSocket without the Authorization header
 - Render: set AUTH_COOKIE_SAME_SITE=None on the backend, because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
 - After the frontend switched to the cookie: remove the token from the login and register response body, stop accepting the Bearer header for users and require CSRF on every POST, PUT, PATCH and DELETE except the agent endpoints

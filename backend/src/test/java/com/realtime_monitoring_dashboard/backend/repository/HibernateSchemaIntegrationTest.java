@@ -54,6 +54,20 @@ class HibernateSchemaIntegrationTest {
         assertThat(schema.uniqueConstraintCount("users", "username")).isEqualTo(1);
         assertThat(schema.uniqueConstraintCount("devices", "name")).isEqualTo(1);
         assertThat(schema.uniqueConstraintCount("thresholds", "device_id")).isEqualTo(1);
+        assertThat(schema.uniqueConstraintCount("device_details", "device_id")).isEqualTo(1);
+    }
+
+    @Test
+    void deviceDetailsRequiredColumnsAreNotNullable() {
+        assertThat(schema.isNullable("device_details", "os_name")).isFalse();
+        assertThat(schema.isNullable("device_details", "cpu_logical_cores")).isFalse();
+        assertThat(schema.isNullable("device_details", "ram_total_bytes")).isFalse();
+        assertThat(schema.isNullable("device_details", "boot_time")).isFalse();
+        assertThat(schema.isNullable("device_details", "updated_at")).isFalse();
+        assertThat(schema.isNullable("device_details", "cpu_physical_cores")).isTrue();
+        assertThat(schema.isNullable("device_details", "ip_address")).isTrue();
+        assertThat(schema.isNullable("device_detail_disks", "mountpoint")).isFalse();
+        assertThat(schema.isNullable("device_detail_disks", "total_bytes")).isFalse();
     }
 
     @Test

@@ -37,9 +37,11 @@ import com.realtime_monitoring_dashboard.backend.exception.DeviceNameAlreadyExis
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.model.BlockedDevice;
 import com.realtime_monitoring_dashboard.backend.model.Device;
+import com.realtime_monitoring_dashboard.backend.model.DeviceDetails;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.repository.AlertRepository;
 import com.realtime_monitoring_dashboard.backend.repository.BlockedDeviceRepository;
+import com.realtime_monitoring_dashboard.backend.repository.DeviceDetailsRepository;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 import com.realtime_monitoring_dashboard.backend.repository.ThresholdRepository;
@@ -61,6 +63,8 @@ class DeviceServiceTest {
     private ThresholdRepository thresholdRepository;
     @Mock
     private BlockedDeviceRepository blockedDeviceRepository;
+    @Mock
+    private DeviceDetailsRepository deviceDetailsRepository;
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
@@ -236,14 +240,18 @@ class DeviceServiceTest {
     @Test
     void deleteDeviceRemovesDependentRowsBeforeDeviceAndBroadcasts() {
         Device existing = device(3L, "to-delete", DeviceStatus.ONLINE);
+        DeviceDetails details = DeviceDetails.builder().id(7L).device(existing).build();
         when(deviceRepository.findById(3L)).thenReturn(Optional.of(existing));
+        when(deviceDetailsRepository.findByDeviceId(3L)).thenReturn(Optional.of(details));
 
         deviceService.deleteDevice(3L);
 
-        InOrder order = inOrder(metricRepository, alertRepository, thresholdRepository, deviceRepository, messagingTemplate);
+        InOrder order = inOrder(metricRepository, alertRepository, thresholdRepository, deviceDetailsRepository,
+                deviceRepository, messagingTemplate);
         order.verify(metricRepository).deleteByDeviceId(3L);
         order.verify(alertRepository).deleteByDeviceId(3L);
         order.verify(thresholdRepository).deleteByDeviceId(3L);
+        order.verify(deviceDetailsRepository).delete(details);
         order.verify(deviceRepository).delete(existing);
         order.verify(deviceRepository).flush();
         order.verify(messagingTemplate).convertAndSend("/topic/devices/delete", 3L);
@@ -259,7 +267,19 @@ class DeviceServiceTest {
         verify(alertRepository, never()).deleteByDeviceId(anyLong());
         verify(thresholdRepository, never()).deleteByDeviceId(anyLong());
         verify(deviceRepository, never()).delete(any(Device.class));
-        verifyNoInteractions(messagingTemplate);
+        verifyNoInteractions(messagingTemplate, deviceDetailsRepository);
+    }
+
+    @Test
+    void deleteDeviceWithoutReportedDetailsStillDeletesDevice() {
+        Device existing = device(3L, "no-details", DeviceStatus.OFFLINE);
+        when(deviceRepository.findById(3L)).thenReturn(Optional.of(existing));
+        when(deviceDetailsRepository.findByDeviceId(3L)).thenReturn(Optional.empty());
+
+        deviceService.deleteDevice(3L);
+
+        verify(deviceDetailsRepository, never()).delete(any(DeviceDetails.class));
+        verify(deviceRepository).delete(existing);
     }
 
     @Test

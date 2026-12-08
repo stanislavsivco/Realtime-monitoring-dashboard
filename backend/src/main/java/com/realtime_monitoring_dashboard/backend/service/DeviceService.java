@@ -22,6 +22,7 @@ import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.repository.AlertRepository;
 import com.realtime_monitoring_dashboard.backend.repository.BlockedDeviceRepository;
+import com.realtime_monitoring_dashboard.backend.repository.DeviceDetailsRepository;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 import com.realtime_monitoring_dashboard.backend.repository.ThresholdRepository;
@@ -37,6 +38,7 @@ public class DeviceService {
     private final AlertRepository alertRepository;
     private final ThresholdRepository thresholdRepository;
     private final BlockedDeviceRepository blockedDeviceRepository;
+    private final DeviceDetailsRepository deviceDetailsRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
     public List<DeviceDTO> getAllDevices() {
@@ -92,6 +94,7 @@ public class DeviceService {
         metricRepository.deleteByDeviceId(id);
         alertRepository.deleteByDeviceId(id);
         thresholdRepository.deleteByDeviceId(id);
+        deviceDetailsRepository.findByDeviceId(id).ifPresent(deviceDetailsRepository::delete);
         deviceRepository.delete(device);
         deviceRepository.flush();
         blockAgentMachine(device);

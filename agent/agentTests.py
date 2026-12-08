@@ -81,12 +81,24 @@ class AgentTestCase(unittest.TestCase):
         with open(self.agent.DEVICE_ID_FILE) as f:
             return f.read()
 
-    def run_loop(self, backend, sleeps, collect=None):
+    def run_loop(self, backend, sleeps, collect=None, details=None):
         collect = collect or (lambda device_id: {"deviceId": device_id, **METRICS})
+        self.details = details or mock.Mock(return_value=True)
+        clock = {"now": 1000.0}
+        effects = [None] * (sleeps - 1) + [StopLoop()]
+
+        def fake_sleep(seconds):
+            clock["now"] += seconds
+            effect = effects.pop(0)
+            if effect is not None:
+                raise effect
+
         out = io.StringIO()
         with contextlib.redirect_stdout(out), \
                 mock.patch.object(self.agent.requests, "post", side_effect=backend.post), \
-                mock.patch.object(self.agent.time, "sleep", side_effect=[None] * (sleeps - 1) + [StopLoop()]) as sleep, \
+                mock.patch.object(self.agent.time, "sleep", side_effect=fake_sleep) as sleep, \
+                mock.patch.object(self.agent.time, "monotonic", side_effect=lambda: clock["now"]), \
+                mock.patch.object(self.agent, "send_details", self.details), \
                 mock.patch.object(self.agent, "collect_metrics", side_effect=collect):
             with self.assertRaises(StopLoop):
                 self.agent.main()
@@ -255,7 +267,141 @@ class MetricsTest(AgentTestCase):
                                    "latencyMs": None, "networkInMbps": 1.5, "networkOutMbps": 2.5})
 
 
+def partition(mountpoint, fstype="ext4", opts="rw"):
+    return types.SimpleNamespace(mountpoint=mountpoint, fstype=fstype, opts=opts)
+
+
+class DetailsTest(AgentTestCase):
+    def collect(self, **overrides):
+        values = {"system": "Linux", "release": "6.8.0", "version": "#1 SMP", "machine": "x86_64",
+                  "logical": 8, "physical": 4, **overrides}
+        with mock.patch.object(self.agent.platform, "system", return_value=values["system"]), \
+                mock.patch.object(self.agent.platform, "release", return_value=values["release"]), \
+                mock.patch.object(self.agent.platform, "version", return_value=values["version"]), \
+                mock.patch.object(self.agent.platform, "machine", return_value=values["machine"]), \
+                mock.patch.object(self.agent.platform, "python_version", return_value="3.12.3"), \
+                mock.patch.object(self.agent.psutil, "cpu_count",
+                                  side_effect=lambda logical=True: values["logical"] if logical else values["physical"]), \
+                mock.patch.object(self.agent.psutil, "virtual_memory", return_value=types.SimpleNamespace(total=8_589_934_592)), \
+                mock.patch.object(self.agent.psutil, "boot_time", return_value=1_764_576_000.75), \
+                mock.patch.object(self.agent, "get_disks", return_value=[{"mountpoint": "/", "totalBytes": 100}]), \
+                mock.patch.object(self.agent, "get_ip_address", return_value="10.0.0.5"):
+            return self.agent.collect_details(7)
+
+    def test_payload_matches_details_contract(self):
+        self.assertEqual(self.collect(), {
+            "deviceId": 7, "osName": "Linux", "osRelease": "6.8.0", "osVersion": "#1 SMP",
+            "architecture": "x86_64", "cpuLogicalCores": 8, "cpuPhysicalCores": 4,
+            "ramTotalBytes": 8_589_934_592, "disks": [{"mountpoint": "/", "totalBytes": 100}],
+            "bootTime": "2025-12-01T08:00:00Z", "ipAddress": "10.0.0.5",
+            "agentVersion": self.agent.AGENT_VERSION, "pythonVersion": "3.12.3"})
+
+    def test_missing_platform_values_become_none_and_long_values_are_cut(self):
+        payload = self.collect(system="", release="", machine="", version="v" * 300, physical=None)
+        self.assertEqual(payload["osName"], "Unknown")
+        self.assertIsNone(payload["osRelease"])
+        self.assertIsNone(payload["architecture"])
+        self.assertIsNone(payload["cpuPhysicalCores"])
+        self.assertEqual(len(payload["osVersion"]), 255)
+
+    def test_unknown_logical_core_count_falls_back_to_one(self):
+        self.assertEqual(self.collect(logical=None)["cpuLogicalCores"], 1)
+
+    def test_disks_skip_unreadable_cdrom_snap_duplicate_and_too_long_mountpoints(self):
+        partitions = [partition("C:\\", "NTFS"), partition("D:\\", "", "cdrom"), partition("/snap/core/1", "squashfs"),
+                      partition("C:\\", "NTFS"), partition("E:\\", "NTFS"), partition("/" + "x" * 255)]
+
+        def usage(mountpoint):
+            if mountpoint == "E:\\":
+                raise PermissionError("device not ready")
+            return types.SimpleNamespace(total=500)
+
+        with mock.patch.object(self.agent.psutil, "disk_partitions", return_value=partitions), \
+                mock.patch.object(self.agent.psutil, "disk_usage", side_effect=usage):
+            self.assertEqual(self.agent.get_disks(), [{"mountpoint": "C:\\", "totalBytes": 500}])
+
+    def test_disks_are_limited_to_64(self):
+        partitions = [partition(f"/mnt/{i}") for i in range(70)]
+        with mock.patch.object(self.agent.psutil, "disk_partitions", return_value=partitions), \
+                mock.patch.object(self.agent.psutil, "disk_usage", return_value=types.SimpleNamespace(total=1)):
+            self.assertEqual(len(self.agent.get_disks()), 64)
+
+    def test_ip_address_comes_from_the_outgoing_udp_socket(self):
+        udp = mock.MagicMock()
+        udp.__enter__.return_value.getsockname.return_value = ("192.168.1.20", 50000)
+        network = types.SimpleNamespace(socket=mock.Mock(return_value=udp), AF_INET=2, SOCK_DGRAM=2)
+        with mock.patch.object(self.agent, "socket", network):
+            self.assertEqual(self.agent.get_ip_address(), "192.168.1.20")
+        udp.__enter__.return_value.connect.assert_called_once_with(("1.1.1.1", 80))
+
+    def test_ip_address_is_none_without_network(self):
+        network = types.SimpleNamespace(socket=mock.Mock(side_effect=OSError("no network")), AF_INET=2, SOCK_DGRAM=2)
+        with mock.patch.object(self.agent, "socket", network):
+            self.assertIsNone(self.agent.get_ip_address())
+
+    def send(self, put):
+        payload = {"deviceId": 7, "osName": "Linux", "osRelease": "6.8.0", "cpuLogicalCores": 8, "disks": []}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(self.agent, "collect_details", return_value=payload), \
+                mock.patch.object(self.agent.requests, "put", put):
+            return self.agent.send_details(7), out.getvalue()
+
+    def test_send_details_puts_payload_with_key_and_timeout(self):
+        put = mock.Mock(return_value=Resp(204))
+        sent, out = self.send(put)
+        self.assertTrue(sent)
+        put.assert_called_once()
+        self.assertEqual(put.call_args.args[0], f"{BASE}/details")
+        self.assertEqual(put.call_args.kwargs["json"]["deviceId"], 7)
+        self.assertEqual(put.call_args.kwargs["headers"]["X-Agent-Key"], KEY)
+        self.assertEqual(put.call_args.kwargs["timeout"], 10)
+        self.assertIn("[Details]", out)
+
+    def test_send_details_reports_rejection_without_raising(self):
+        for status in (400, 401, 404, 500):
+            with self.subTest(status=status):
+                sent, out = self.send(mock.Mock(return_value=Resp(status)))
+                self.assertFalse(sent)
+                self.assertIn(f"[Details rejected {status}]", out)
+
+    def test_send_details_survives_network_and_collection_errors(self):
+        sent, out = self.send(mock.Mock(side_effect=requests.exceptions.ConnectionError("down")))
+        self.assertFalse(sent)
+        self.assertIn("[Details failed]", out)
+
+        with contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(self.agent, "collect_details", side_effect=RuntimeError("psutil broke")):
+            self.assertFalse(self.agent.send_details(7))
+
+
 class MainLoopTest(AgentTestCase):
+    def test_details_are_sent_on_start_and_again_after_the_interval(self):
+        self.write_id("5")
+        self.agent.DETAILS_INTERVAL_SECONDS = 10
+        backend = Backend(ingest=[Resp(200)] * 3)
+        self.run_loop(backend, sleeps=3)
+        self.assertEqual(self.details.call_args_list, [mock.call(5), mock.call(5)])
+
+    def test_failed_details_are_retried_sooner(self):
+        self.write_id("5")
+        self.agent.DETAILS_RETRY_SECONDS = 5
+        details = mock.Mock(side_effect=[False, True])
+        self.run_loop(Backend(ingest=[Resp(200)] * 3), sleeps=3, details=details)
+        self.assertEqual(details.call_count, 2)
+
+    def test_details_failure_does_not_stop_metrics(self):
+        self.write_id("5")
+        backend = Backend(ingest=[Resp(200)] * 2)
+        self.run_loop(backend, sleeps=2, details=mock.Mock(return_value=False))
+        self.assertEqual(backend.ids(), [5, 5])
+
+    def test_details_are_sent_for_the_new_device_after_re_registration(self):
+        self.write_id("5")
+        backend = Backend(ingest=[Resp(404), Resp(200)], register=[Resp(200, {"id": 9})])
+        self.run_loop(backend, sleeps=2)
+        self.assertEqual(self.details.call_args_list, [mock.call(5), mock.call(9)])
+
     def test_sends_correct_data_with_key_and_timeout(self):
         self.write_id("5")
         backend = Backend(ingest=[Resp(200)])
@@ -320,6 +466,7 @@ class MainLoopTest(AgentTestCase):
         with contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.object(self.agent.requests, "post", side_effect=backend.post), \
                 mock.patch.object(self.agent.time, "sleep") as sleep, \
+                mock.patch.object(self.agent, "send_details", return_value=True), \
                 mock.patch.object(self.agent, "collect_metrics", side_effect=lambda device_id: {"deviceId": device_id, **METRICS}):
             with self.assertRaises(SystemExit):
                 self.agent.main()
