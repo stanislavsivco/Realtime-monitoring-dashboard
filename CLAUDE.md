@@ -26,7 +26,7 @@ Real-time monitoring of network devices. School project for the Deutsche Telekom
 - Login and register put the JWT into the HttpOnly cookie access_token (AuthCookieService, AUTH_COOKIE_SAME_SITE, AUTH_COOKIE_SECURE). A POST, PUT, PATCH or DELETE authenticated by the cookie needs the X-XSRF-TOKEN header (Spring CSRF, token from GET /api/auth/csrf). The Bearer header still works during the transition.
 - Tokens carry tokenVersion from User. POST /api/auth/logout increases it, which revokes every token of that user immediately.
 - VIEWER is read-only. Changes (devices, thresholds, users) are ADMIN-only via @PreAuthorize.
-- /api/devices/register, /api/devices/ingest and PUT /api/devices/details require the X-Agent-Key header (AGENT_API_KEY, AgentApiKeyFilter), not a JWT.
+- POST /api/devices/register requires the X-Agent-Key header (AGENT_API_KEY, AgentApiKeyFilter) and returns the device token once. /api/devices/ingest and PUT /api/devices/details require X-Device-Token (DeviceTokenFilter), the server takes the device from the token. While AGENT_LEGACY_KEY_ENABLED=true they also accept X-Agent-Key with deviceId in the body. Only the SHA-256 hash of a device token is stored. A device with a token cannot register again until an admin calls POST /api/devices/{id}/reset-token.
 
 ## Code style and workflow
 - Do not write comments in code.

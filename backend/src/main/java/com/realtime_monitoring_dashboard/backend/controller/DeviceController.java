@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.realtime_monitoring_dashboard.backend.dto.AgentRegistrationDTO;
 import com.realtime_monitoring_dashboard.backend.dto.BlockedDeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CreateDeviceRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
@@ -76,8 +77,15 @@ public class DeviceController {
         return ResponseEntity.noContent().build();
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/{id}/reset-token")
+    public ResponseEntity<Void> resetDeviceToken(@PathVariable @Positive Long id) {
+        deviceService.resetDeviceToken(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/register")
-    public ResponseEntity<DeviceDTO> registerAgent(@RequestBody @Valid RegisterAgentRequestDTO request) {
-        return ResponseEntity.ok(deviceService.registerAgent(request));
+    public ResponseEntity<AgentRegistrationDTO> registerAgent(@RequestBody @Valid RegisterAgentRequestDTO request) {
+        return ResponseEntity.ok(deviceService.enrollAgent(request));
     }
 }

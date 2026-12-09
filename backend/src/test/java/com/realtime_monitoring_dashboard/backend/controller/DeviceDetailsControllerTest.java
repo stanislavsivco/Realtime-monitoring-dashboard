@@ -33,6 +33,7 @@ import com.realtime_monitoring_dashboard.backend.dto.DeviceDetailsRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DiskInfoDTO;
 import com.realtime_monitoring_dashboard.backend.exception.GlobalExceptionHandler;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenFilter;
 import com.realtime_monitoring_dashboard.backend.service.DeviceDetailsService;
 
 @ExtendWith(MockitoExtension.class)
@@ -81,7 +82,6 @@ class DeviceDetailsControllerTest {
     void saveDetailsWithoutRequiredFieldsReturns400WithFieldErrors() throws Exception {
         mockMvc.perform(put("/api/devices/details").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.deviceId").exists())
                 .andExpect(jsonPath("$.fieldErrors.osName").exists())
                 .andExpect(jsonPath("$.fieldErrors.cpuLogicalCores").exists())
                 .andExpect(jsonPath("$.fieldErrors.ramTotalBytes").exists())
@@ -107,6 +107,39 @@ class DeviceDetailsControllerTest {
 
         mockMvc.perform(put("/api/devices/details").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(deviceDetailsService);
+    }
+
+    @Test
+    void saveDetailsWithDeviceTokenUsesTheTokenDevice() throws Exception {
+        String body = VALID_BODY.replace("\"deviceId\": 5, ", "");
+
+        mockMvc.perform(put("/api/devices/details").contentType(MediaType.APPLICATION_JSON)
+                        .requestAttr(DeviceTokenFilter.DEVICE_ID_ATTRIBUTE, 9L).content(body))
+                .andExpect(status().isNoContent());
+
+        ArgumentCaptor<DeviceDetailsRequestDTO> captor = ArgumentCaptor.forClass(DeviceDetailsRequestDTO.class);
+        verify(deviceDetailsService).saveDetails(captor.capture());
+        assertThat(captor.getValue().getDeviceId()).isEqualTo(9L);
+    }
+
+    @Test
+    void saveDetailsWithDeviceTokenOfAnotherDeviceReturns403() throws Exception {
+        mockMvc.perform(put("/api/devices/details").contentType(MediaType.APPLICATION_JSON)
+                        .requestAttr(DeviceTokenFilter.DEVICE_ID_ATTRIBUTE, 9L).content(VALID_BODY))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(deviceDetailsService);
+    }
+
+    @Test
+    void saveDetailsWithoutDeviceIdAndWithoutTokenReturns400() throws Exception {
+        String body = VALID_BODY.replace("\"deviceId\": 5, ", "");
+
+        mockMvc.perform(put("/api/devices/details").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("deviceId is required when no device token is sent"));
 
         verifyNoInteractions(deviceDetailsService);
     }

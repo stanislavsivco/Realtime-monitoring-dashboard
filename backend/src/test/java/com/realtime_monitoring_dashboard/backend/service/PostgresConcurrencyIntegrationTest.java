@@ -40,12 +40,13 @@ import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenService;
 import com.realtime_monitoring_dashboard.backend.support.PostgresTestDatabase;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({UserService.class, DeviceService.class})
+@Import({UserService.class, DeviceService.class, DeviceTokenService.class})
 class PostgresConcurrencyIntegrationTest {
 
     @DynamicPropertySource

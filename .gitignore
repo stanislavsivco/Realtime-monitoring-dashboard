@@ -28,6 +28,7 @@ agent/__pycache__/
 agent/*.pyc
 agent/.device_id
 agent/.machine_id
+agent/.device_token
 agent/.env
 agent/venv/
 

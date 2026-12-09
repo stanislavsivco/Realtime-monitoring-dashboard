@@ -13,6 +13,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.MetricDTO;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenFilter;
 import com.realtime_monitoring_dashboard.backend.service.MetricService;
 
 import jakarta.validation.Valid;
@@ -60,7 +62,9 @@ public class MetricController {
     }
 
     @PostMapping("/ingest")
-    public ResponseEntity<Void> ingestMetric(@Valid @RequestBody IngestMetricRequestDTO request) {
+    public ResponseEntity<Void> ingestMetric(@Valid @RequestBody IngestMetricRequestDTO request,
+            @RequestAttribute(name = DeviceTokenFilter.DEVICE_ID_ATTRIBUTE, required = false) Long tokenDeviceId) {
+        request.setDeviceId(DeviceTokenFilter.resolveDeviceId(tokenDeviceId, request.getDeviceId()));
         metricService.saveMetric(request);
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }

@@ -202,8 +202,20 @@
   - Table device_details (one row per device, overwritten on every report, server-set updated_at) and device_detail_disks (@ElementCollection with disk_order). Deleting a device deletes its details first
   - Validation: required OS name, cores, RAM, disks and boot time, text lengths, positive numbers, at most 4096 cores and 64 disks, IP with hex digits, dots and colons only. The agent cuts long texts and skips CD drives, snap images, duplicate and unreadable mount points
   - Tests: DeviceDetailsServiceTest, DeviceDetailsControllerTest, DeviceDetailsRequestDTOValidationTest, DeviceDetailsIntegrationTest (PostgreSQL), schema, security matrix and agent tests extended
+- Per-device agent tokens (branch 95_feature/device-tokens):
+  - AGENT_API_KEY is now only the registration key. POST /api/devices/register returns a device token (32 random bytes, base64url) once, the database stores only its SHA-256 hash (devices.device_token_hash, unique) and token_issued_at
+  - /ingest and PUT /details accept X-Device-Token (DeviceTokenFilter). The server takes the device from the token, a different deviceId in the body returns 403, so an agent can only write data of its own device. A wrong token returns 401
+  - A device gets its token only once (atomic update where device_token_hash is null). Registering an enrolled device again returns 409 until an admin calls POST /api/devices/{id}/reset-token, so a leaked registration key and a known machine ID cannot take over a device. Existing devices without a token pick it up on their next registration
+  - Deleting a device removes its token with the row. The registration key can be rotated without touching running agents
+  - Transition: AGENT_LEGACY_KEY_ENABLED (default true) keeps the old X-Agent-Key plus deviceId way for agents older than 1.2.0
+  - Agent 1.2.0 saves the token in .device_token (mode 600 on Linux and macOS), sends it on every request, registers to get one when it is missing, registers again after a 401 and stops with [Already enrolled] on 409
+  - The k6 load test uses the device tokens, a second run with the same SEED stops with 409 and asks for a new SEED
+  - Tests: DeviceTokenFilterTest, DeviceTokenServiceTest, enrollment and reset in DeviceServiceTest and DeviceServiceIntegrationTest (PostgreSQL), controller tests, security matrix with a real token, schema and agent tests
 
 ## Planned
+- Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
+- Frontend (Peter): "Reset token" button for agent devices in the admin device list (POST /api/devices/{id}/reset-token)
+- Unique index on devices.device_token_hash in the first Flyway migration (ddl-auto may skip it on the existing Neon table, the lookup then scans the small devices table)
 - Frontend (Peter): show the device details on the device detail page (GET /api/devices/{id}/details, uptime from bootTime, 404 means "no details yet")
 - More device data, OS specific: CPU temperature (Linux only), battery, CPU model and serial number (WMI on Windows, /sys/class/dmi on Linux), per-core CPU and swap as new metrics
 - Frontend (Peter): switch to the HttpOnly cookie. withCredentials on every request, GET /api/auth/csrf at startup and X-XSRF-TOKEN on every POST, PUT, PATCH and DELETE, GET /api/auth/me instead of reading username and role from localStorage, nothing about the token in localStorage, WebSocket without the Authorization header
@@ -212,7 +224,6 @@
 - Frontend: page with blocked devices (GET /api/devices/blocked, Unblock button calls DELETE /api/devices/blocked/{id}), and the delete confirmation should say that an agent device will be blocked
 - Health endpoint (Spring Boot Actuator, only /actuator/health public) for the Render health check and a docker-compose healthcheck
 - Lock the device row during ingest and the offline check, so a metric arriving at the same moment cannot be overwritten by OFFLINE (it heals itself with the next metric today)
-- Per-device agent keys: with one shared AGENT_API_KEY every agent can send metrics for any device ID
 - Filter alerts by deviceId (GET /api/alerts?deviceId=) for the device detail page
 - Endpoint for a user to change their own password (increase tokenVersion afterwards)
 - Entities Device, Metric, Alert and Threshold use Lombok @Data, the Device.metrics and Metric.device pair makes toString, equals and hashCode recurse, switch to @Getter/@Setter and drop the unused Device.metrics list (after the documentation branch is merged)

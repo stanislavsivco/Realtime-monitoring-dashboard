@@ -29,10 +29,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
+import com.realtime_monitoring_dashboard.backend.dto.AgentRegistrationDTO;
 import com.realtime_monitoring_dashboard.backend.dto.BlockedDeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CreateDeviceRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterAgentRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.DeviceAlreadyEnrolledException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceBlockedException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceNameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.exception.GlobalExceptionHandler;
@@ -203,16 +205,17 @@ class DeviceControllerTest {
 
     @Test
     void registerAgentReturnsDevice() throws Exception {
-        when(deviceService.registerAgent(any(RegisterAgentRequestDTO.class))).thenReturn(dto(7L, "agent-01"));
+        when(deviceService.enrollAgent(any(RegisterAgentRequestDTO.class))).thenReturn(new AgentRegistrationDTO(7L, "agent-01", "token-for-7"));
         String body = """
                 {"hostname": "agent-01", "type": "Server", "location": "DC1", "machineId": "%s"}
                 """.formatted(MACHINE_ID);
 
         mockMvc.perform(post("/api/devices/register").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(7));
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.deviceToken").value("token-for-7"));
 
-        verify(deviceService).registerAgent(any(RegisterAgentRequestDTO.class));
+        verify(deviceService).enrollAgent(any(RegisterAgentRequestDTO.class));
     }
 
     @Test
@@ -230,7 +233,7 @@ class DeviceControllerTest {
 
     @Test
     void registerAgentWithoutTypeOrLocationIsAccepted() throws Exception {
-        when(deviceService.registerAgent(any(RegisterAgentRequestDTO.class))).thenReturn(dto(8L, "bare-agent"));
+        when(deviceService.enrollAgent(any(RegisterAgentRequestDTO.class))).thenReturn(new AgentRegistrationDTO(8L, "bare-agent", "token-for-8"));
         String body = """
                 {"hostname": "bare-agent", "machineId": "%s"}
                 """.formatted(MACHINE_ID);
@@ -254,7 +257,7 @@ class DeviceControllerTest {
 
     @Test
     void registerAgentOfBlockedDeviceReturns403WithMessage() throws Exception {
-        when(deviceService.registerAgent(any(RegisterAgentRequestDTO.class)))
+        when(deviceService.enrollAgent(any(RegisterAgentRequestDTO.class)))
                 .thenThrow(new DeviceBlockedException("This device was deleted by an administrator"));
         String body = """
                 {"hostname": "agent-01", "machineId": "%s"}
@@ -264,6 +267,36 @@ class DeviceControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.message").value("This device was deleted by an administrator"));
+    }
+
+    @Test
+    void registerAgentOfAlreadyEnrolledDeviceReturns409WithMessage() throws Exception {
+        when(deviceService.enrollAgent(any(RegisterAgentRequestDTO.class)))
+                .thenThrow(new DeviceAlreadyEnrolledException("Device 'agent-01' already has a device token"));
+        String body = """
+                {"hostname": "agent-01", "machineId": "%s"}
+                """.formatted(MACHINE_ID);
+
+        mockMvc.perform(post("/api/devices/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Device 'agent-01' already has a device token"));
+    }
+
+    @Test
+    void resetDeviceTokenReturns204() throws Exception {
+        mockMvc.perform(post("/api/devices/5/reset-token"))
+                .andExpect(status().isNoContent());
+
+        verify(deviceService).resetDeviceToken(5L);
+    }
+
+    @Test
+    void resetDeviceTokenReturns404WhenMissing() throws Exception {
+        doThrow(new ResourceNotFoundException("Device with ID 99 does not exist"))
+                .when(deviceService).resetDeviceToken(99L);
+
+        mockMvc.perform(post("/api/devices/99/reset-token"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

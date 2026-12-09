@@ -55,6 +55,7 @@ class HibernateSchemaIntegrationTest {
         assertThat(schema.uniqueConstraintCount("devices", "name")).isEqualTo(1);
         assertThat(schema.uniqueConstraintCount("thresholds", "device_id")).isEqualTo(1);
         assertThat(schema.uniqueConstraintCount("device_details", "device_id")).isEqualTo(1);
+        assertThat(schema.uniqueConstraintCount("devices", "device_token_hash")).isEqualTo(1);
     }
 
     @Test

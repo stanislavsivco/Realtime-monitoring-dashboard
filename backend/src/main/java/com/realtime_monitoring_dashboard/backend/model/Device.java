@@ -1,5 +1,6 @@
 package com.realtime_monitoring_dashboard.backend.model;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,6 +39,12 @@ public class Device {
 
     @Column(name = "machine_id_hash", unique = true, length = 64)
     private String machineIdHash;
+
+    @ToString.Exclude
+    @Column(name = "device_token_hash", unique = true, length = 64)
+    private String deviceTokenHash;
+
+    private LocalDateTime tokenIssuedAt;
 
     @OneToMany (mappedBy = "device", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default

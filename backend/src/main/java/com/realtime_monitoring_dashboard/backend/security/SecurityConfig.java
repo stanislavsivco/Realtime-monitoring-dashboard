@@ -43,12 +43,16 @@ public class SecurityConfig {
     private final UserDetailsService userDetailsService;
     private final SecurityErrorWriter securityErrorWriter;
     private final AuthCookieService authCookieService;
+    private final DeviceTokenService deviceTokenService;
 
     @Value("${frontend.origin}")
     private String frontendOrigin;
 
     @Value("${agent.api-key}")
     private String agentApiKey;
+
+    @Value("${agent.legacy-key-enabled}")
+    private boolean legacyAgentKeyEnabled;
 
     @Value("${rate-limit.login-per-minute}")
     private int loginPerMinute;
@@ -82,6 +86,9 @@ public class SecurityConfig {
                                 securityErrorWriter),
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new AgentApiKeyFilter(agentApiKey, securityErrorWriter),
+                        UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new DeviceTokenFilter(deviceTokenService, agentApiKey, legacyAgentKeyEnabled,
+                                securityErrorWriter),
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, userDetailsService, authCookieService),
                         UsernamePasswordAuthenticationFilter.class);

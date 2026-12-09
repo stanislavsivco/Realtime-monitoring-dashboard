@@ -17,9 +17,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.realtime_monitoring_dashboard.backend.dto.AgentRegistrationDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CreateDeviceRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterAgentRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.DeviceAlreadyEnrolledException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceBlockedException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceNameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.model.Alert;
@@ -33,11 +35,12 @@ import com.realtime_monitoring_dashboard.backend.repository.BlockedDeviceReposit
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 import com.realtime_monitoring_dashboard.backend.repository.ThresholdRepository;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenService;
 import com.realtime_monitoring_dashboard.backend.support.PostgresTestDatabase;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(DeviceService.class)
+@Import({DeviceService.class, DeviceTokenService.class})
 class DeviceServiceIntegrationTest {
 
     private static final String MACHINE_ID = "0123456789abcdef".repeat(4);
@@ -128,6 +131,73 @@ class DeviceServiceIntegrationTest {
                 new CreateDeviceRequestDTO("unique-name", "Server", "DC2")));
         assertThrows(DataIntegrityViolationException.class, () -> deviceRepository.saveAndFlush(Device.builder()
                 .name("unique-name").type("Server").location("DC3").status(DeviceStatus.ONLINE).build()));
+    }
+
+    @Autowired
+    private DeviceTokenService deviceTokenService;
+
+    @Test
+    void enrolledAgentIsFoundByItsTokenAndOnlyTheHashIsStored() {
+        AgentRegistrationDTO enrolled = deviceService.enrollAgent(agent("token-host", MACHINE_ID));
+        entityManager.clear();
+
+        Device device = deviceRepository.findById(enrolled.getId()).orElseThrow();
+        assertThat(device.getDeviceTokenHash()).isEqualTo(DeviceTokenService.hash(enrolled.getDeviceToken()));
+        assertThat(device.getDeviceTokenHash()).isNotEqualTo(enrolled.getDeviceToken());
+        assertThat(device.getTokenIssuedAt()).isNotNull();
+        assertThat(deviceTokenService.findDeviceId(enrolled.getDeviceToken())).contains(enrolled.getId());
+        assertThat(deviceTokenService.findDeviceId("not-a-real-token")).isEmpty();
+    }
+
+    @Test
+    void secondEnrollmentOfSameMachineIsRejectedUntilAdminResetsTheToken() {
+        AgentRegistrationDTO first = deviceService.enrollAgent(agent("token-host", MACHINE_ID));
+        entityManager.clear();
+
+        assertThrows(DeviceAlreadyEnrolledException.class, () -> deviceService.enrollAgent(agent("token-host", MACHINE_ID)));
+        entityManager.clear();
+        assertThat(deviceTokenService.findDeviceId(first.getDeviceToken())).contains(first.getId());
+
+        deviceService.resetDeviceToken(first.getId());
+        entityManager.clear();
+        assertThat(deviceTokenService.findDeviceId(first.getDeviceToken())).isEmpty();
+
+        AgentRegistrationDTO second = deviceService.enrollAgent(agent("token-host", MACHINE_ID));
+        entityManager.clear();
+        assertThat(second.getId()).isEqualTo(first.getId());
+        assertThat(second.getDeviceToken()).isNotEqualTo(first.getDeviceToken());
+        assertThat(deviceTokenService.findDeviceId(second.getDeviceToken())).contains(first.getId());
+        assertThat(deviceTokenService.findDeviceId(first.getDeviceToken())).isEmpty();
+    }
+
+    @Test
+    void existingDeviceWithoutTokenPicksItUpOnce() {
+        Long id = deviceService.registerAgent(agent("old-agent", MACHINE_ID)).getId();
+        entityManager.clear();
+
+        AgentRegistrationDTO enrolled = deviceService.enrollAgent(agent("old-agent", MACHINE_ID));
+
+        assertThat(enrolled.getId()).isEqualTo(id);
+        assertThat(deviceRepository.findAll()).hasSize(1);
+    }
+
+    @Test
+    void deletingDeviceAlsoInvalidatesItsToken() {
+        AgentRegistrationDTO enrolled = deviceService.enrollAgent(agent("token-host", MACHINE_ID));
+        entityManager.clear();
+
+        deviceService.deleteDevice(enrolled.getId());
+
+        assertThat(deviceTokenService.findDeviceId(enrolled.getDeviceToken())).isEmpty();
+    }
+
+    @Test
+    void databaseRejectsTwoDevicesWithSameTokenHash() {
+        deviceRepository.saveAndFlush(Device.builder().name("a").type("x").location("y").status(DeviceStatus.ONLINE)
+                .deviceTokenHash("ab".repeat(32)).build());
+
+        assertThrows(DataIntegrityViolationException.class, () -> deviceRepository.saveAndFlush(Device.builder()
+                .name("b").type("x").location("y").status(DeviceStatus.ONLINE).deviceTokenHash("ab".repeat(32)).build()));
     }
 
     @Test

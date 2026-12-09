@@ -16,7 +16,6 @@ import lombok.NoArgsConstructor;
 @Builder
 public class IngestMetricRequestDTO {
 
-    @NotNull
     @Positive
     private Long deviceId;
 
