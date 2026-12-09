@@ -4,9 +4,18 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface LoginResponse {
-    token: string;
     username: string;
     role: string;
+}
+
+export interface CurrentUser {
+    username: string;
+    role: string;
+}
+
+export interface CsrfResponse {
+    headerName: string;
+    token: string;
 }
 
 @Injectable({
@@ -14,6 +23,8 @@ export interface LoginResponse {
 })
 export class AuthService {
     private readonly baseUrl = `${environment.apiUrl}/api/auth`;
+    private currentUser: CurrentUser | null = null;
+    private csrfToken: string | null = null;
 
     constructor(private http: HttpClient) { }
 
@@ -25,33 +36,46 @@ export class AuthService {
         return this.http.post<void>(`${this.baseUrl}/logout`, {});
     }
 
-    saveSession(response: LoginResponse): void {
-        localStorage.setItem('token', response.token);
-        localStorage.setItem('username', response.username);
-        localStorage.setItem('role', response.role);
+    me(): Observable<CurrentUser> {
+        return this.http.get<CurrentUser>(`${this.baseUrl}/me`);
     }
 
-    getToken(): string | null {
-        return localStorage.getItem('token');
+    loadCsrfToken(): void {
+        this.http.get<CsrfResponse>(`${this.baseUrl}/csrf`).subscribe({
+            next: (response) => {
+                this.csrfToken = response.token;
+            },
+            error: () => {
+                this.csrfToken = null;
+            }
+        });
+    }
+
+    getCsrfToken(): string | null {
+        return this.csrfToken;
+    }
+
+    setCurrentUser(user: CurrentUser): void {
+        this.currentUser = user;
     }
 
     getRole(): string | null {
-        return localStorage.getItem('role');
-    }
-
-    isLoggedIn(): boolean {
-        return this.getToken() !== null;
+        if (this.currentUser === null) {
+            return null;
+        }
+        return this.currentUser.role;
     }
 
     // zobrazenie mena v dashboarde
     getUsername(): string | null {
-        return localStorage.getItem('username');
+        if (this.currentUser === null) {
+            return null;
+        }
+        return this.currentUser.username;
     }
 
     // zmaze hodnoty co uklada saveSession
     logout(): void {
-        localStorage.removeItem('token');
-        localStorage.removeItem('username');
-        localStorage.removeItem('role');
+        this.currentUser = null;
     }
 }

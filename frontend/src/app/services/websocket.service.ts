@@ -3,7 +3,6 @@ import { Client } from '@stomp/stompjs';
 import { Subject } from 'rxjs';
 import { MetricDTO } from './metric.service';
 import { DeviceDTO } from './device.service';
-import { AuthService } from './auth.service';
 import { environment } from '../../environments/environment';
 
 @Injectable({
@@ -18,13 +17,9 @@ export class WebsocketService {
   private deletedDevicesSubject = new Subject<number>();
   deletedDevices$ = this.deletedDevicesSubject.asObservable();
 
-  constructor(private authService: AuthService) {
+  constructor() {
     this.client = new Client({
       brokerURL: environment.wsUrl,
-      beforeConnect: (client) => {
-        const token = this.authService.getToken();
-        client.connectHeaders = token === null ? {} : { Authorization: `Bearer ${token}` };
-      },
       onConnect: () => {
         this.client.subscribe('/topic/metrics', (message) => {
           this.metricsSubject.next(JSON.parse(message.body));
@@ -40,9 +35,6 @@ export class WebsocketService {
   }
 
   connect(): void {
-    if (this.authService.getToken() === null) {
-      return;
-    }
     this.client.activate();
   }
 

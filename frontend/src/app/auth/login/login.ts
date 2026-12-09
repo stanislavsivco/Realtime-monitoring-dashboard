@@ -14,9 +14,12 @@ export class Login implements OnInit {
   constructor(private authService: AuthService, private router: Router) { }
 
   ngOnInit(): void {
-    if (this.authService.isLoggedIn()) {
-      this.router.navigate(['/dashboard']);
-    }
+    this.authService.me().subscribe({
+      next: () => {
+        this.router.navigate(['/dashboard']);
+      },
+      error: () => { }
+    });
   }
 
   onLogin(username: string, password: string): void {
@@ -26,8 +29,8 @@ export class Login implements OnInit {
       return;
     }
     this.authService.login(username, password).subscribe({
-      next: (response) => {
-        this.authService.saveSession(response);
+      next: () => {
+        this.authService.loadCsrfToken();
         this.router.navigate(['/dashboard']);
       },
       error: (err) => {
