@@ -28,11 +28,12 @@ import com.realtime_monitoring_dashboard.backend.model.DeviceDetails;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceDetailsRepository;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenService;
 import com.realtime_monitoring_dashboard.backend.support.PostgresTestDatabase;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({DeviceDetailsService.class, DeviceService.class})
+@Import({DeviceDetailsService.class, DeviceService.class, DeviceTokenService.class})
 class DeviceDetailsIntegrationTest {
 
     private static final Instant BOOT_TIME = Instant.parse("2026-12-01T08:00:00Z");

@@ -21,7 +21,6 @@ import lombok.NoArgsConstructor;
 @Builder
 public class DeviceDetailsRequestDTO {
 
-    @NotNull
     @Positive
     private Long deviceId;
 

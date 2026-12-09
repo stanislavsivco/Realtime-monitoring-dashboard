@@ -1,5 +1,6 @@
 package com.realtime_monitoring_dashboard.backend.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -40,6 +42,7 @@ import com.realtime_monitoring_dashboard.backend.dto.MetricDTO;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
 import com.realtime_monitoring_dashboard.backend.exception.GlobalExceptionHandler;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenFilter;
 import com.realtime_monitoring_dashboard.backend.service.MetricService;
 
 @ExtendWith(MockitoExtension.class)
@@ -147,6 +150,39 @@ class MetricControllerTest {
     }
 
     @Test
+    void ingestWithoutDeviceIdAndWithoutTokenReturns400() throws Exception {
+        mockMvc.perform(post("/api/devices/ingest").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cpu\": 10.0, \"ram\": 10.0, \"disk\": 10.0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("deviceId is required when no device token is sent"));
+
+        verifyNoInteractions(metricService);
+    }
+
+    @Test
+    void ingestWithDeviceTokenSavesMetricForTheTokenDevice() throws Exception {
+        mockMvc.perform(post("/api/devices/ingest").contentType(MediaType.APPLICATION_JSON)
+                        .requestAttr(DeviceTokenFilter.DEVICE_ID_ATTRIBUTE, 5L)
+                        .content("{\"cpu\": 10.0, \"ram\": 10.0, \"disk\": 10.0}"))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<IngestMetricRequestDTO> captor = ArgumentCaptor.forClass(IngestMetricRequestDTO.class);
+        verify(metricService).saveMetric(captor.capture());
+        assertThat(captor.getValue().getDeviceId()).isEqualTo(5L);
+    }
+
+    @Test
+    void ingestWithDeviceTokenOfAnotherDeviceReturns403() throws Exception {
+        mockMvc.perform(post("/api/devices/ingest").contentType(MediaType.APPLICATION_JSON)
+                        .requestAttr(DeviceTokenFilter.DEVICE_ID_ATTRIBUTE, 5L)
+                        .content("{\"deviceId\": 7, \"cpu\": 10.0, \"ram\": 10.0, \"disk\": 10.0}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("deviceId does not match the device token"));
+
+        verifyNoInteractions(metricService);
+    }
+
+    @Test
     void ingestForUnknownDeviceReturns404() throws Exception {
         when(metricService.saveMetric(any(IngestMetricRequestDTO.class)))
                 .thenThrow(new ResourceNotFoundException("Device with ID 99 does not exist"));
@@ -168,7 +204,6 @@ class MetricControllerTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "{\"cpu\": 10.0, \"ram\": 10.0, \"disk\": 10.0}                                   | deviceId",
             "{\"deviceId\": 0, \"cpu\": 10.0, \"ram\": 10.0, \"disk\": 10.0}                  | deviceId",
             "{\"deviceId\": 1, \"ram\": 10.0, \"disk\": 10.0}                                 | cpu",
             "{\"deviceId\": 1, \"cpu\": -5.0, \"ram\": 10.0, \"disk\": 10.0}                  | cpu",

@@ -156,6 +156,16 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.FORBIDDEN, ex.getMessage(), request);
     }
 
+    @ExceptionHandler(DeviceAlreadyEnrolledException.class)
+    public ResponseEntity<ErrorResponse> handleDeviceAlreadyEnrolled(DeviceAlreadyEnrolledException ex, WebRequest request) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(DeviceTokenMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleDeviceTokenMismatch(DeviceTokenMismatchException ex, WebRequest request) {
+        return build(HttpStatus.FORBIDDEN, ex.getMessage(), request);
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException ex, WebRequest request) {
         log.warn("Data integrity violation while processing request [{}]: {}", extractPath(request), ex.getMostSpecificCause().getMessage());

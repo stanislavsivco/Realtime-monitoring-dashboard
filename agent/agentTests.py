@@ -15,6 +15,7 @@ KEY = "test-agent-key-0123456789abcdef0123456789"
 BASE = "http://backend.test/api/devices"
 REGISTER, INGEST = f"{BASE}/register", f"{BASE}/ingest"
 MACHINE_HASH = "0123456789abcdef" * 4
+TOKEN = "device-token-5"
 METRICS = {"cpu": 12.5, "ram": 40.0, "disk": 55.0, "latencyMs": 20.0, "networkInMbps": 1.0, "networkOutMbps": 2.0}
 
 
@@ -70,6 +71,7 @@ class AgentTestCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.agent = load_agent()
         self.agent.DEVICE_ID_FILE = os.path.join(self.tmp, ".device_id")
+        self.agent.DEVICE_TOKEN_FILE = os.path.join(self.tmp, ".device_token")
         self.agent.MACHINE_ID_FILE = os.path.join(self.tmp, ".machine_id")
         self.agent.machineid = types.SimpleNamespace(hashed_id=mock.Mock(return_value=MACHINE_HASH))
 
@@ -80,6 +82,18 @@ class AgentTestCase(unittest.TestCase):
     def read_id(self):
         with open(self.agent.DEVICE_ID_FILE) as f:
             return f.read()
+
+    def write_token(self, content):
+        with open(self.agent.DEVICE_TOKEN_FILE, "w") as f:
+            f.write(content)
+
+    def read_token(self):
+        with open(self.agent.DEVICE_TOKEN_FILE) as f:
+            return f.read()
+
+    def cache(self, device_id, token=TOKEN):
+        self.write_id(device_id)
+        self.write_token(token)
 
     def run_loop(self, backend, sleeps, collect=None, details=None):
         collect = collect or (lambda device_id: {"deviceId": device_id, **METRICS})
@@ -141,6 +155,17 @@ class RegistrationTest(AgentTestCase):
         self.assertEqual(call["timeout"], 10)
         self.assertEqual(self.read_id(), "17")
 
+    def test_device_token_from_the_backend_is_saved(self):
+        self.assertEqual(self.register(Backend(register=[Resp(200, {"id": 17, "deviceToken": "token-17"})])), 17)
+        self.assertEqual(self.read_token(), "token-17")
+        if os.name == "posix":
+            self.assertEqual(os.stat(self.agent.DEVICE_TOKEN_FILE).st_mode & 0o777, 0o600)
+
+    def test_backend_without_tokens_leaves_no_stale_token(self):
+        self.write_token("old-token")
+        self.register(Backend(register=[Resp(200, {"id": 17})]))
+        self.assertFalse(os.path.exists(self.agent.DEVICE_TOKEN_FILE))
+
     def test_http_error_saves_nothing(self):
         with self.assertRaises(requests.exceptions.HTTPError):
             self.register(Backend(register=[Resp(401)]))
@@ -183,7 +208,7 @@ class DeviceIdCacheTest(AgentTestCase):
 
     def test_valid_cached_id_is_used_without_backend(self):
         for content in ("5", "5\n", "  5  "):
-            self.write_id(content)
+            self.cache(content)
             backend = Backend()
             self.assertEqual(self.load(backend)[0], 5)
             self.assertEqual(backend.calls, [])
@@ -215,6 +240,28 @@ class DeviceIdCacheTest(AgentTestCase):
         self.assertIn("[Blocked]", str(stopped.exception.code))
         self.assertEqual(len(backend.sent(REGISTER)), 1)
         self.assertFalse(os.path.exists(self.agent.DEVICE_ID_FILE))
+
+    def test_cached_id_without_token_registers_to_get_one(self):
+        for token_file in (None, "", "  \n", b"\xff\xfe"):
+            with self.subTest(token_file=token_file):
+                self.write_id("5")
+                if token_file is None:
+                    self.agent.forget_device_token()
+                else:
+                    with open(self.agent.DEVICE_TOKEN_FILE, "wb" if isinstance(token_file, bytes) else "w") as f:
+                        f.write(token_file)
+                backend = Backend(register=[Resp(200, {"id": 5, "deviceToken": "token-5"})])
+                self.assertEqual(self.load(backend)[0], 5)
+                self.assertEqual(len(backend.sent(REGISTER)), 1)
+                self.assertEqual(self.read_token(), "token-5")
+
+    def test_already_enrolled_device_stops_with_a_clear_message(self):
+        backend = Backend(register=[Resp(409)])
+        with self.assertRaises(SystemExit) as stopped:
+            self.load(backend)
+        self.assertIn("[Already enrolled]", str(stopped.exception.code))
+        self.assertIn("409", str(stopped.exception.code))
+        self.assertEqual(len(backend.sent(REGISTER)), 1)
 
     def test_permanent_client_errors_stop_the_agent_without_retrying(self):
         for status in (400, 401, 409):
@@ -339,13 +386,15 @@ class DetailsTest(AgentTestCase):
         with mock.patch.object(self.agent, "socket", network):
             self.assertIsNone(self.agent.get_ip_address())
 
+    token = TOKEN
+
     def send(self, put):
         payload = {"deviceId": 7, "osName": "Linux", "osRelease": "6.8.0", "cpuLogicalCores": 8, "disks": []}
         out = io.StringIO()
         with contextlib.redirect_stdout(out), \
                 mock.patch.object(self.agent, "collect_details", return_value=payload), \
                 mock.patch.object(self.agent.requests, "put", put):
-            return self.agent.send_details(7), out.getvalue()
+            return self.agent.send_details(7, self.token), out.getvalue()
 
     def test_send_details_puts_payload_with_key_and_timeout(self):
         put = mock.Mock(return_value=Resp(204))
@@ -354,9 +403,16 @@ class DetailsTest(AgentTestCase):
         put.assert_called_once()
         self.assertEqual(put.call_args.args[0], f"{BASE}/details")
         self.assertEqual(put.call_args.kwargs["json"]["deviceId"], 7)
-        self.assertEqual(put.call_args.kwargs["headers"]["X-Agent-Key"], KEY)
+        self.assertEqual(put.call_args.kwargs["headers"]["X-Device-Token"], TOKEN)
+        self.assertNotIn("X-Agent-Key", put.call_args.kwargs["headers"])
         self.assertEqual(put.call_args.kwargs["timeout"], 10)
         self.assertIn("[Details]", out)
+
+    def test_send_details_without_token_uses_the_shared_key(self):
+        self.token = None
+        put = mock.Mock(return_value=Resp(204))
+        self.send(put)
+        self.assertEqual(put.call_args.kwargs["headers"]["X-Agent-Key"], KEY)
 
     def test_send_details_reports_rejection_without_raising(self):
         for status in (400, 401, 404, 500):
@@ -372,51 +428,83 @@ class DetailsTest(AgentTestCase):
 
         with contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.object(self.agent, "collect_details", side_effect=RuntimeError("psutil broke")):
-            self.assertFalse(self.agent.send_details(7))
+            self.assertFalse(self.agent.send_details(7, TOKEN))
 
 
 class MainLoopTest(AgentTestCase):
     def test_details_are_sent_on_start_and_again_after_the_interval(self):
-        self.write_id("5")
+        self.cache("5")
         self.agent.DETAILS_INTERVAL_SECONDS = 10
         backend = Backend(ingest=[Resp(200)] * 3)
         self.run_loop(backend, sleeps=3)
-        self.assertEqual(self.details.call_args_list, [mock.call(5), mock.call(5)])
+        self.assertEqual(self.details.call_args_list, [mock.call(5, TOKEN), mock.call(5, TOKEN)])
 
     def test_failed_details_are_retried_sooner(self):
-        self.write_id("5")
+        self.cache("5")
         self.agent.DETAILS_RETRY_SECONDS = 5
         details = mock.Mock(side_effect=[False, True])
         self.run_loop(Backend(ingest=[Resp(200)] * 3), sleeps=3, details=details)
         self.assertEqual(details.call_count, 2)
 
     def test_details_failure_does_not_stop_metrics(self):
-        self.write_id("5")
+        self.cache("5")
         backend = Backend(ingest=[Resp(200)] * 2)
         self.run_loop(backend, sleeps=2, details=mock.Mock(return_value=False))
         self.assertEqual(backend.ids(), [5, 5])
 
     def test_details_are_sent_for_the_new_device_after_re_registration(self):
-        self.write_id("5")
-        backend = Backend(ingest=[Resp(404), Resp(200)], register=[Resp(200, {"id": 9})])
+        self.cache("5")
+        backend = Backend(ingest=[Resp(404), Resp(200)], register=[Resp(200, {"id": 9, "deviceToken": "token-9"})])
         self.run_loop(backend, sleeps=2)
-        self.assertEqual(self.details.call_args_list, [mock.call(5), mock.call(9)])
+        self.assertEqual(self.details.call_args_list, [mock.call(5, TOKEN), mock.call(9, "token-9")])
 
-    def test_sends_correct_data_with_key_and_timeout(self):
-        self.write_id("5")
+    def test_sends_metrics_with_device_token_and_timeout(self):
+        self.cache("5")
         backend = Backend(ingest=[Resp(200)])
 
         out, _ = self.run_loop(backend, sleeps=1)
 
         call = backend.sent(INGEST)[0]
         self.assertEqual(call["json"], {"deviceId": 5, **METRICS})
-        self.assertEqual(call["headers"]["X-Agent-Key"], KEY)
+        self.assertEqual(call["headers"]["X-Device-Token"], TOKEN)
+        self.assertNotIn("X-Agent-Key", call["headers"])
         self.assertEqual(call["timeout"], 5)
         self.assertEqual(backend.sent(REGISTER), [])
         self.assertIn("[OK]", out)
 
-    def test_first_run_registers_and_uses_new_id(self):
+    def test_backend_without_tokens_gets_metrics_with_the_shared_key(self):
         backend = Backend(ingest=[Resp(201)], register=[Resp(200, {"id": 42})])
+        self.run_loop(backend, sleeps=1)
+        call = backend.sent(INGEST)[0]
+        self.assertEqual(call["headers"]["X-Agent-Key"], KEY)
+        self.assertNotIn("X-Device-Token", call["headers"])
+
+    def test_cached_device_without_token_picks_up_a_token_on_start(self):
+        self.write_id("5")
+        backend = Backend(ingest=[Resp(200)], register=[Resp(200, {"id": 5, "deviceToken": "token-5"})])
+        self.run_loop(backend, sleeps=1)
+        self.assertEqual(len(backend.sent(REGISTER)), 1)
+        self.assertEqual(backend.sent(INGEST)[0]["headers"]["X-Device-Token"], "token-5")
+        self.assertEqual(self.read_token(), "token-5")
+
+    def test_rejected_token_registers_again_and_uses_the_new_token(self):
+        self.cache("5")
+        backend = Backend(ingest=[Resp(401), Resp(200)], register=[Resp(200, {"id": 5, "deviceToken": "token-new"})])
+        out, _ = self.run_loop(backend, sleeps=2)
+        self.assertIn("[Token Rejected]", out)
+        self.assertEqual([c["headers"]["X-Device-Token"] for c in backend.sent(INGEST)], [TOKEN, "token-new"])
+        self.assertEqual(self.read_token(), "token-new")
+
+    def test_rejected_token_of_enrolled_device_stops_the_agent(self):
+        self.cache("5")
+        backend = Backend(ingest=[Resp(401)], register=[Resp(409)])
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_loop(backend, sleeps=1)
+        self.assertIn("[Already enrolled]", str(stopped.exception.code))
+        self.assertFalse(os.path.exists(self.agent.DEVICE_TOKEN_FILE))
+
+    def test_first_run_registers_and_uses_new_id(self):
+        backend = Backend(ingest=[Resp(201)], register=[Resp(200, {"id": 42, "deviceToken": "token-42"})])
         self.run_loop(backend, sleeps=1)
         self.assertEqual(backend.ids(), [42])
 
@@ -428,7 +516,7 @@ class MainLoopTest(AgentTestCase):
         self.assertEqual(self.read_id(), "42")
 
     def test_survives_outage_timeouts_and_unexpected_errors(self):
-        self.write_id("5")
+        self.cache("5")
         backend = Backend(ingest=[requests.exceptions.ConnectionError(), requests.exceptions.Timeout(), Resp(200)])
         out, _ = self.run_loop(backend, sleeps=4, collect=[RuntimeError("boom"), *[{"deviceId": 5, **METRICS}] * 3])
         self.assertEqual(backend.ids(), [5, 5, 5])
@@ -438,30 +526,38 @@ class MainLoopTest(AgentTestCase):
         self.assertEqual(backend.sent(REGISTER), [])
 
     def test_rejected_metrics_do_not_cause_re_registration(self):
-        for status in (400, 401, 403, 500):
+        for status in (400, 403, 500):
             with self.subTest(status=status):
-                self.write_id("5")
+                self.cache("5")
                 backend = Backend(ingest=[Resp(status), Resp(200)])
                 self.run_loop(backend, sleeps=2)
                 self.assertEqual(backend.sent(REGISTER), [])
                 self.assertEqual(self.read_id(), "5")
+                self.assertEqual(self.read_token(), TOKEN)
+
+    def test_wrong_shared_key_does_not_cause_re_registration(self):
+        backend = Backend(ingest=[Resp(401), Resp(200)], register=[Resp(200, {"id": 5})])
+        self.run_loop(backend, sleeps=2)
+        self.assertEqual(len(backend.sent(REGISTER)), 1)
+        self.assertEqual(backend.ids(), [5, 5])
 
     def test_re_registers_when_device_was_deleted(self):
-        self.write_id("5")
-        backend = Backend(ingest=[Resp(404), Resp(200)], register=[Resp(200, {"id": 9})])
+        self.cache("5")
+        backend = Backend(ingest=[Resp(404), Resp(200)], register=[Resp(200, {"id": 9, "deviceToken": "token-9"})])
         self.run_loop(backend, sleeps=2)
         self.assertEqual(backend.ids(), [5, 9])
         self.assertEqual(self.read_id(), "9")
+        self.assertEqual(self.read_token(), "token-9")
 
     def test_re_registration_survives_backend_outage(self):
-        self.write_id("5")
+        self.cache("5")
         backend = Backend(ingest=[Resp(404), Resp(200)],
-                          register=[requests.exceptions.ConnectionError(), Resp(200, {"id": 9})])
+                          register=[requests.exceptions.ConnectionError(), Resp(200, {"id": 9, "deviceToken": "token-9"})])
         self.run_loop(backend, sleeps=3)
         self.assertEqual(backend.ids(), [5, 9])
 
     def test_stops_when_deleted_device_is_blocked(self):
-        self.write_id("5")
+        self.cache("5")
         backend = Backend(ingest=[Resp(404)], register=[Resp(403)])
         with contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.object(self.agent.requests, "post", side_effect=backend.post), \
@@ -473,6 +569,7 @@ class MainLoopTest(AgentTestCase):
         self.assertEqual(backend.ids(), [5])
         self.assertEqual(len(backend.sent(REGISTER)), 1)
         self.assertFalse(os.path.exists(self.agent.DEVICE_ID_FILE))
+        self.assertFalse(os.path.exists(self.agent.DEVICE_TOKEN_FILE))
         sleep.assert_not_called()
 
 

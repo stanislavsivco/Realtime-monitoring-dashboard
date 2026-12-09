@@ -36,6 +36,7 @@ auth:
 
 agent:
   api-key: ${AGENT_API_KEY}
+  legacy-key-enabled: ${AGENT_LEGACY_KEY_ENABLED:true}
 
 simulation:
   enabled: ${SIMULATION_ENABLED:false}

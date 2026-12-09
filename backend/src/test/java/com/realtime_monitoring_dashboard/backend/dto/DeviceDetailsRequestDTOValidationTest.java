@@ -83,7 +83,7 @@ class DeviceDetailsRequestDTOValidationTest {
         DeviceDetailsRequestDTO dto = new DeviceDetailsRequestDTO();
 
         assertThat(invalidFields(dto)).containsExactlyInAnyOrder(
-                "deviceId", "osName", "cpuLogicalCores", "ramTotalBytes", "disks", "bootTime");
+                "osName", "cpuLogicalCores", "ramTotalBytes", "disks", "bootTime");
     }
 
     @Test

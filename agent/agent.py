@@ -23,10 +23,11 @@ if not AGENT_API_KEY:
 
 AGENT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEVICE_ID_FILE = os.path.join(AGENT_DIR, ".device_id")
+DEVICE_TOKEN_FILE = os.path.join(AGENT_DIR, ".device_token")
 MACHINE_ID_FILE = os.path.join(AGENT_DIR, ".machine_id")
 MACHINE_ID_APP = "realtime-monitoring-dashboard"
 RETRYABLE_CLIENT_ERRORS = (408, 429)
-AGENT_VERSION = "1.1.0"
+AGENT_VERSION = "1.2.0"
 DETAILS_INTERVAL_SECONDS = 3600
 DETAILS_RETRY_SECONDS = 60
 MAX_DISKS = 64
@@ -74,7 +75,7 @@ def register_device():
     response = requests.post(
         f"{BACKEND_BASE_URL}/register",
         json=payload,
-        headers={"Content-Type": "application/json", "X-Agent-Key": AGENT_API_KEY},
+        headers=agent_headers(),
         timeout=10
     )
 
@@ -82,12 +83,45 @@ def register_device():
 
     device = response.json()
     device_id = device["id"]
+    device_token = device.get("deviceToken")
 
     with open(DEVICE_ID_FILE, "w") as f:
         f.write(str(device_id))
 
-    print(f"[Registered] Device name '{device_name}' -> Device ID {device_id}")
+    if device_token:
+        save_device_token(device_token)
+        print(f"[Registered] Device name '{device_name}' -> Device ID {device_id} with its own device token")
+    else:
+        forget_device_token()
+        print(f"[Registered] Device name '{device_name}' -> Device ID {device_id}")
     return device_id
+
+
+def agent_headers(device_token=None):
+    if device_token:
+        return {"Content-Type": "application/json", "X-Device-Token": device_token}
+    return {"Content-Type": "application/json", "X-Agent-Key": AGENT_API_KEY}
+
+
+def save_device_token(device_token):
+    descriptor = os.open(DEVICE_TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="ascii") as f:
+        f.write(device_token)
+
+
+def read_cached_device_token():
+    if not os.path.exists(DEVICE_TOKEN_FILE):
+        return None
+    try:
+        with open(DEVICE_TOKEN_FILE, "r", encoding="ascii") as f:
+            return f.read().strip() or None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def forget_device_token():
+    if os.path.exists(DEVICE_TOKEN_FILE):
+        os.remove(DEVICE_TOKEN_FILE)
 
 
 def read_cached_device_id():
@@ -110,9 +144,12 @@ def read_cached_device_id():
 
 def load_or_register_device_id():
     device_id = read_cached_device_id()
-    if device_id is not None:
+    if device_id is not None and read_cached_device_token() is not None:
         print(f"[Cached] Using existing Device ID {device_id}")
         return device_id
+
+    if device_id is not None:
+        print(f"[No Token] Device ID {device_id} has no device token yet. Registering to get one...")
 
     while True:
         try:
@@ -122,6 +159,10 @@ def load_or_register_device_id():
             if status == 403:
                 raise SystemExit("[Blocked] An administrator deleted this device. "
                                  "Ask an admin to unblock it, then start the agent again.")
+            if status == 409:
+                raise SystemExit("[Already enrolled] Backend returned 409: this device already has a device token "
+                                 "and this agent does not have it. Ask an admin to reset the token of this device, "
+                                 "then start the agent again.")
             if status is not None and 400 <= status < 500 and status not in RETRYABLE_CLIENT_ERRORS:
                 raise SystemExit(f"[Registration rejected] Backend returned {status}: {e.response.text}")
             print(f"[Registration failed] {e}. Retrying in 5s...")
@@ -230,13 +271,13 @@ def collect_details(device_id):
     }
 
 
-def send_details(device_id):
+def send_details(device_id, device_token=None):
     try:
         payload = collect_details(device_id)
         response = requests.put(
             f"{BACKEND_BASE_URL}/details",
             json=payload,
-            headers={"Content-Type": "application/json", "X-Agent-Key": AGENT_API_KEY},
+            headers=agent_headers(device_token),
             timeout=10
         )
     except Exception as e:
@@ -255,6 +296,7 @@ def send_details(device_id):
 def main():
     print("Hardware Agent starting...")
     device_id = load_or_register_device_id()
+    device_token = read_cached_device_token()
 
     ingest_url = f"{BACKEND_BASE_URL}/ingest"
     print(f"Sending metrics for Device ID {device_id} to: {ingest_url} every {INTERVAL_SECONDS}s\n")
@@ -263,7 +305,7 @@ def main():
 
     while True:
         if time.monotonic() >= next_details_at:
-            sent = send_details(device_id)
+            sent = send_details(device_id, device_token)
             next_details_at = time.monotonic() + (DETAILS_INTERVAL_SECONDS if sent else DETAILS_RETRY_SECONDS)
 
         try:
@@ -271,7 +313,7 @@ def main():
             response = requests.post(
                 ingest_url,
                 json=payload,
-                headers={"Content-Type": "application/json", "X-Agent-Key": AGENT_API_KEY},
+                headers=agent_headers(device_token),
                 timeout=5
             )
 
@@ -285,7 +327,16 @@ def main():
                 print(f"[Not Found] Device ID {device_id} no longer exists on the backend. Registering again...")
                 if os.path.exists(DEVICE_ID_FILE):
                     os.remove(DEVICE_ID_FILE)
+                forget_device_token()
                 device_id = load_or_register_device_id()
+                device_token = read_cached_device_token()
+                next_details_at = 0.0
+            elif response.status_code == 401 and device_token:
+                print(f"[Token Rejected] The backend no longer accepts the device token of Device ID {device_id}. "
+                      f"Registering again...")
+                forget_device_token()
+                device_id = load_or_register_device_id()
+                device_token = read_cached_device_token()
                 next_details_at = 0.0
             else:
                 print(f"[Error {response.status_code}] Backend rejected metrics: {response.text}")

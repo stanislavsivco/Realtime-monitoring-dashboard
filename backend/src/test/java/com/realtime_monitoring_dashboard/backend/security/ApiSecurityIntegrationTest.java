@@ -2,6 +2,7 @@ package com.realtime_monitoring_dashboard.backend.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,6 +21,7 @@ import java.util.stream.Stream;
 import javax.crypto.SecretKey;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -44,8 +46,12 @@ import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.realtime_monitoring_dashboard.backend.controller.DeviceController;
+import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
+import com.realtime_monitoring_dashboard.backend.model.Device;
+import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
+import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
 import com.realtime_monitoring_dashboard.backend.service.AlertService;
 import com.realtime_monitoring_dashboard.backend.service.AuthService;
@@ -136,6 +142,7 @@ class ApiSecurityIntegrationTest {
             new Endpoint(HttpMethod.DELETE, "/api/devices/{id}", Access.ADMIN, null),
             new Endpoint(HttpMethod.GET, "/api/devices/blocked", Access.ADMIN, null),
             new Endpoint(HttpMethod.DELETE, "/api/devices/blocked/{id}", Access.ADMIN, null),
+            new Endpoint(HttpMethod.POST, "/api/devices/{id}/reset-token", Access.ADMIN, null),
             new Endpoint(HttpMethod.POST, "/api/devices/register", Access.AGENT, AGENT_REGISTER_BODY),
             new Endpoint(HttpMethod.POST, "/api/devices/ingest", Access.AGENT, INGEST_BODY),
             new Endpoint(HttpMethod.PUT, "/api/devices/details", Access.AGENT, DETAILS_BODY),
@@ -193,6 +200,8 @@ class ApiSecurityIntegrationTest {
     private RequestMappingHandlerMapping handlerMapping;
     @Autowired
     private UserRepository userRepository;
+    @Autowired
+    private DeviceRepository deviceRepository;
     @Autowired
     private JwtService jwtService;
 
@@ -477,5 +486,44 @@ class ApiSecurityIntegrationTest {
                         .header(AgentApiKeyFilter.HEADER, AGENT_KEY)
                         .contentType(MediaType.APPLICATION_JSON).content(DETAILS_BODY))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void deviceTokenAuthenticatesIngestForItsOwnDeviceOnly() throws Exception {
+        Device device = deviceRepository.save(Device.builder()
+                .name("token-it-device").type("Linux").location("Unknown").status(DeviceStatus.ONLINE).simulated(false)
+                .deviceTokenHash(DeviceTokenService.hash("it-device-token")).build());
+        String metric = """
+                {"cpu": 10, "ram": 20, "disk": 30}
+                """;
+        try {
+            mockMvc.perform(MockMvcRequestBuilders.post("/api/devices/ingest")
+                            .header(DeviceTokenFilter.HEADER, "it-device-token")
+                            .contentType(MediaType.APPLICATION_JSON).content(metric))
+                    .andExpect(status().isCreated());
+            ArgumentCaptor<IngestMetricRequestDTO> captor = ArgumentCaptor.forClass(IngestMetricRequestDTO.class);
+            verify(metricService).saveMetric(captor.capture());
+            assertThat(captor.getValue().getDeviceId()).isEqualTo(device.getId());
+
+            mockMvc.perform(MockMvcRequestBuilders.post("/api/devices/ingest")
+                            .header(DeviceTokenFilter.HEADER, "it-device-token")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"deviceId\": " + (device.getId() + 1) + ", \"cpu\": 10, \"ram\": 20, \"disk\": 30}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("deviceId does not match the device token"));
+
+            assertRejected(mockMvc.perform(MockMvcRequestBuilders.post("/api/devices/ingest")
+                    .header(DeviceTokenFilter.HEADER, "wrong-token")
+                    .header(AgentApiKeyFilter.HEADER, AGENT_KEY)
+                    .contentType(MediaType.APPLICATION_JSON).content(INGEST_BODY)), 401);
+        } finally {
+            deviceRepository.delete(device);
+        }
+    }
+
+    @Test
+    void deviceTokenDoesNotOpenUserEndpoints() throws Exception {
+        assertRejected(mockMvc.perform(MockMvcRequestBuilders.get("/api/devices")
+                .header(DeviceTokenFilter.HEADER, "any-token")), 401);
     }
 }

@@ -1,8 +1,6 @@
 package com.realtime_monitoring_dashboard.backend.security;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
@@ -16,28 +14,16 @@ import jakarta.servlet.http.HttpServletResponse;
 public class AgentApiKeyFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Agent-Key";
-    static final int MIN_KEY_BYTES = 32;
 
     private static final Set<String> PROTECTED_PATHS = Set.of(
-            "/api/devices/register",
-            "/api/devices/ingest",
-            "/api/devices/details"
+            "/api/devices/register"
     );
 
-    private final byte[] expectedKey;
+    private final AgentApiKey agentApiKey;
     private final SecurityErrorWriter errorWriter;
 
     public AgentApiKeyFilter(String agentApiKey, SecurityErrorWriter errorWriter) {
-        if (agentApiKey == null || agentApiKey.isBlank()) {
-            throw new IllegalStateException("AGENT_API_KEY must be set");
-        }
-
-        byte[] keyBytes = agentApiKey.getBytes(StandardCharsets.UTF_8);
-        if (keyBytes.length < MIN_KEY_BYTES) {
-            throw new IllegalStateException("AGENT_API_KEY must be at least " + MIN_KEY_BYTES + " bytes long");
-        }
-
-        this.expectedKey = keyBytes;
+        this.agentApiKey = new AgentApiKey(agentApiKey);
         this.errorWriter = errorWriter;
     }
 
@@ -50,8 +36,7 @@ public class AgentApiKeyFilter extends OncePerRequestFilter {
             return;
         }
 
-        String provided = request.getHeader(HEADER);
-        if (provided == null || !MessageDigest.isEqual(provided.getBytes(StandardCharsets.UTF_8), expectedKey)) {
+        if (!agentApiKey.matches(request.getHeader(HEADER))) {
             errorWriter.write(request, response, HttpStatus.UNAUTHORIZED, "Invalid or missing agent API key");
             return;
         }

@@ -10,10 +10,12 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.realtime_monitoring_dashboard.backend.dto.AgentRegistrationDTO;
 import com.realtime_monitoring_dashboard.backend.dto.BlockedDeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CreateDeviceRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterAgentRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.DeviceAlreadyEnrolledException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceBlockedException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceNameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
@@ -26,6 +28,7 @@ import com.realtime_monitoring_dashboard.backend.repository.DeviceDetailsReposit
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 import com.realtime_monitoring_dashboard.backend.repository.ThresholdRepository;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -39,6 +42,7 @@ public class DeviceService {
     private final ThresholdRepository thresholdRepository;
     private final BlockedDeviceRepository blockedDeviceRepository;
     private final DeviceDetailsRepository deviceDetailsRepository;
+    private final DeviceTokenService deviceTokenService;
     private final SimpMessagingTemplate messagingTemplate;
 
     public List<DeviceDTO> getAllDevices() {
@@ -114,6 +118,28 @@ public class DeviceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Blocked device with ID " + id + " does not exist"));
 
         blockedDeviceRepository.delete(blockedDevice);
+    }
+
+    public AgentRegistrationDTO enrollAgent(RegisterAgentRequestDTO request) {
+        DeviceDTO device = registerAgent(request);
+
+        String token = deviceTokenService.newToken();
+        int claimed = deviceRepository.claimDeviceToken(device.getId(), DeviceTokenService.hash(token), LocalDateTime.now());
+        if (claimed == 0) {
+            throw new DeviceAlreadyEnrolledException("Device '" + device.getName()
+                    + "' already has a device token. An administrator must reset it before the agent can register again");
+        }
+
+        return AgentRegistrationDTO.builder()
+                .id(device.getId())
+                .name(device.getName())
+                .deviceToken(token)
+                .build();
+    }
+
+    public void resetDeviceToken(Long id) {
+        findDevice(id);
+        deviceRepository.clearDeviceToken(id);
     }
 
     public DeviceDTO registerAgent(RegisterAgentRequestDTO request) {

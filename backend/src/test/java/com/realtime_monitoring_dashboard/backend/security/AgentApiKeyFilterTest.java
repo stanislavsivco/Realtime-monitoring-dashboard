@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -25,7 +27,7 @@ class AgentApiKeyFilterTest {
 
     @Test
     void validKeyPassesThrough() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/ingest");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/register");
         request.addHeader(AgentApiKeyFilter.HEADER, KEY);
         MockFilterChain chain = new MockFilterChain();
 
@@ -33,29 +35,6 @@ class AgentApiKeyFilterTest {
 
         assertThat(chain.getRequest()).isNotNull();
         assertThat(response.getStatus()).isEqualTo(200);
-    }
-
-    @Test
-    void detailsEndpointRequiresTheKey() throws Exception {
-        MockHttpServletRequest withoutKey = new MockHttpServletRequest("PUT", "/api/devices/details");
-        MockFilterChain blocked = new MockFilterChain();
-        assertThat(run(withoutKey, blocked).getStatus()).isEqualTo(401);
-        assertThat(blocked.getRequest()).isNull();
-
-        MockHttpServletRequest withKey = new MockHttpServletRequest("PUT", "/api/devices/details");
-        withKey.addHeader(AgentApiKeyFilter.HEADER, KEY);
-        MockFilterChain passed = new MockFilterChain();
-        assertThat(run(withKey, passed).getStatus()).isEqualTo(200);
-        assertThat(passed.getRequest()).isNotNull();
-    }
-
-    @Test
-    void userDetailsEndpointOfOneDeviceIsNotAnAgentPath() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/devices/1/details");
-        MockFilterChain chain = new MockFilterChain();
-
-        assertThat(run(request, chain).getStatus()).isEqualTo(200);
-        assertThat(chain.getRequest()).isNotNull();
     }
 
     @Test
@@ -75,7 +54,7 @@ class AgentApiKeyFilterTest {
 
     @Test
     void emptyKeyHeaderIsRejected() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/ingest");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/register");
         request.addHeader(AgentApiKeyFilter.HEADER, "");
         MockFilterChain chain = new MockFilterChain();
 
@@ -87,7 +66,7 @@ class AgentApiKeyFilterTest {
 
     @Test
     void wrongKeyIsRejected() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/ingest");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/register");
         request.addHeader(AgentApiKeyFilter.HEADER, KEY + "x");
         MockFilterChain chain = new MockFilterChain();
 
@@ -98,7 +77,7 @@ class AgentApiKeyFilterTest {
 
     @Test
     void trailingSlashIsStillProtected() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/ingest/");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/devices/register/");
         MockFilterChain chain = new MockFilterChain();
 
         MockHttpServletResponse response = run(request, chain);
@@ -108,7 +87,7 @@ class AgentApiKeyFilterTest {
 
     @Test
     void pathBehindContextPathIsStillProtected() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/backend/api/devices/ingest");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/backend/api/devices/register");
         request.setContextPath("/backend");
         MockFilterChain chain = new MockFilterChain();
 
@@ -117,9 +96,10 @@ class AgentApiKeyFilterTest {
         assertThat(response.getStatus()).isEqualTo(401);
     }
 
-    @Test
-    void otherPathsAreNotChecked() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/devices");
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/devices", "/api/devices/ingest", "/api/devices/details", "/api/devices/1/details"})
+    void otherPathsAreLeftToOtherFilters(String path) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
         MockFilterChain chain = new MockFilterChain();
 
         run(request, chain);

@@ -28,10 +28,12 @@ import org.mockito.quality.Strictness;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
+import com.realtime_monitoring_dashboard.backend.dto.AgentRegistrationDTO;
 import com.realtime_monitoring_dashboard.backend.dto.BlockedDeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CreateDeviceRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterAgentRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.DeviceAlreadyEnrolledException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceBlockedException;
 import com.realtime_monitoring_dashboard.backend.exception.DeviceNameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
@@ -45,6 +47,7 @@ import com.realtime_monitoring_dashboard.backend.repository.DeviceDetailsReposit
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 import com.realtime_monitoring_dashboard.backend.repository.ThresholdRepository;
+import com.realtime_monitoring_dashboard.backend.security.DeviceTokenService;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -65,6 +68,8 @@ class DeviceServiceTest {
     private BlockedDeviceRepository blockedDeviceRepository;
     @Mock
     private DeviceDetailsRepository deviceDetailsRepository;
+    @Mock
+    private DeviceTokenService deviceTokenService;
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
@@ -355,6 +360,63 @@ class DeviceServiceTest {
 
         assertThat(ex.getMessage()).contains("99");
         verify(blockedDeviceRepository, never()).delete(any(BlockedDevice.class));
+    }
+
+    @Test
+    void enrollAgentIssuesTokenAndStoresOnlyItsHash() {
+        when(deviceRepository.findByMachineIdHash(MACHINE_ID)).thenReturn(Optional.of(agentDevice(7L, "lab-pc", MACHINE_ID)));
+        when(deviceTokenService.newToken()).thenReturn("plain-token");
+        when(deviceRepository.claimDeviceToken(eq(7L), eq(DeviceTokenService.hash("plain-token")), any(LocalDateTime.class)))
+                .thenReturn(1);
+
+        AgentRegistrationDTO result = deviceService.enrollAgent(
+                new RegisterAgentRequestDTO("lab-pc", "Windows", "Unknown", MACHINE_ID));
+
+        assertThat(result.getId()).isEqualTo(7L);
+        assertThat(result.getName()).isEqualTo("lab-pc");
+        assertThat(result.getDeviceToken()).isEqualTo("plain-token");
+        assertThat(result.toString()).doesNotContain("plain-token");
+    }
+
+    @Test
+    void enrollAgentOfDeviceThatAlreadyHasTokenThrowsConflict() {
+        when(deviceRepository.findByMachineIdHash(MACHINE_ID)).thenReturn(Optional.of(agentDevice(7L, "lab-pc", MACHINE_ID)));
+        when(deviceTokenService.newToken()).thenReturn("plain-token");
+        when(deviceRepository.claimDeviceToken(eq(7L), any(), any(LocalDateTime.class))).thenReturn(0);
+
+        DeviceAlreadyEnrolledException ex = assertThrows(DeviceAlreadyEnrolledException.class, () -> deviceService.enrollAgent(
+                new RegisterAgentRequestDTO("lab-pc", "Windows", "Unknown", MACHINE_ID)));
+
+        assertThat(ex.getMessage()).contains("lab-pc").contains("reset");
+    }
+
+    @Test
+    void enrollAgentOfBlockedMachineIssuesNoToken() {
+        when(blockedDeviceRepository.existsByMachineIdHash(MACHINE_ID)).thenReturn(true);
+
+        assertThrows(DeviceBlockedException.class, () -> deviceService.enrollAgent(
+                new RegisterAgentRequestDTO("lab-pc", "Windows", "Unknown", MACHINE_ID)));
+
+        verifyNoInteractions(deviceTokenService);
+        verify(deviceRepository, never()).claimDeviceToken(anyLong(), any(), any());
+    }
+
+    @Test
+    void resetDeviceTokenClearsTheToken() {
+        when(deviceRepository.findById(7L)).thenReturn(Optional.of(agentDevice(7L, "lab-pc", MACHINE_ID)));
+
+        deviceService.resetDeviceToken(7L);
+
+        verify(deviceRepository).clearDeviceToken(7L);
+    }
+
+    @Test
+    void resetDeviceTokenOfMissingDeviceThrows() {
+        when(deviceRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> deviceService.resetDeviceToken(99L));
+
+        verify(deviceRepository, never()).clearDeviceToken(anyLong());
     }
 
     @Test

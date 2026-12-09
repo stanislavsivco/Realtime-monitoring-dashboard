@@ -96,7 +96,7 @@ function createMetric(deviceId) {
 }
 
 export function setup() {
-  const deviceIds = [];
+  const devices = [];
   for (let start = 0; start < POOL_SIZE; start += REGISTER_BATCH_SIZE) {
     const requests = [];
     const end = Math.min(start + REGISTER_BATCH_SIZE, POOL_SIZE);
@@ -110,17 +110,28 @@ export function setup() {
       requests.push(['POST', BASE_URL + '/api/devices/register', body, { headers: HEADERS, tags: { endpoint: 'register' } }]);
     }
     for (const response of http.batch(requests)) {
+      if (response.status === 409) {
+        throw new Error('The devices of SEED ' + SEED + ' already got their device tokens in an earlier run. '
+          + 'Start with another SEED, for example -e SEED=' + (SEED + 1) + ', or reset the local database.');
+      }
       if (response.status !== 200) {
         throw new Error('Registration failed with status ' + response.status + ': ' + response.body);
       }
-      deviceIds.push(response.json('id'));
+      devices.push({ id: response.json('id'), token: response.json('deviceToken') });
     }
   }
-  return { deviceIds: deviceIds };
+  return { devices: devices };
+}
+
+function ingestHeaders(device) {
+  if (device.token) {
+    return { 'Content-Type': 'application/json', 'X-Device-Token': device.token };
+  }
+  return HEADERS;
 }
 
 export default function (data) {
-  const deviceId = data.deviceIds[(exec.vu.idInTest - 1) % data.deviceIds.length];
+  const device = data.devices[(exec.vu.idInTest - 1) % data.devices.length];
 
   if (exec.vu.iterationInScenario === 0) {
     sleep(Math.random() * INTERVAL_SECONDS);
@@ -129,8 +140,8 @@ export default function (data) {
   const started = Date.now();
   const response = http.post(
     BASE_URL + '/api/devices/ingest',
-    JSON.stringify(createMetric(deviceId)),
-    { headers: HEADERS, tags: { endpoint: 'ingest' } },
+    JSON.stringify(createMetric(device.id)),
+    { headers: ingestHeaders(device), tags: { endpoint: 'ingest' } },
   );
   check(response, { 'ingest returns 201': (r) => r.status === 201 });
 

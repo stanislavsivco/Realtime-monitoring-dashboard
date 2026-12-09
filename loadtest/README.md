@@ -1,6 +1,6 @@
 # RMD metric ingest load test (k6)
 
-Simulates agents that send metrics to the backend and measures the response time and the errors. Every simulated agent does what `agent/agent.py` does: it registers its device once (`POST /api/devices/register`) and then sends one sample every 5 seconds (`POST /api/devices/ingest`), both with the `X-Agent-Key` header.
+Simulates agents that send metrics to the backend and measures the response time and the errors. Every simulated agent does what `agent/agent.py` does: it registers its device once with the `X-Agent-Key` header (`POST /api/devices/register`) and then sends one sample every 5 seconds with the device token it got (`POST /api/devices/ingest`, `X-Device-Token` header).
 
 By default three scenarios run one after another in a single run: 50, 100 and 500 agents (10, 20 and 100 requests per second). Every scenario ramps up for 30 s, holds the full load for 2 minutes and ramps down for 10 s, followed by a 30 s pause. The whole run takes about 10 minutes.
 
@@ -62,7 +62,8 @@ A line with a red cross means that the limit was exceeded and k6 ends with exit 
 
 ## Notes
 
-- The agents share a fixed set of devices. The first run registers them and the next runs reuse them, so devices do not pile up. A device name belongs to one machine ID, so the set is selected only by `SEED`.
+- The agents share a fixed set of devices selected by `SEED`. A device name belongs to one machine ID.
+- Registration gives every device its own device token and the simulated agents send their metrics with it (`X-Device-Token`), like `agent/agent.py` since version 1.2.0. A device gets its token only once, so a second run with the same `SEED` stops in the setup with status 409. Use a new `SEED` for every run (`-e SEED=2`, `-e SEED=3` and so on) or reset the local database. With a backend older than task 95 the registration returns no token and the test falls back to `X-Agent-Key`.
 - If an admin deletes a `k6-` device in the application, its machine ID is blocked and the next run stops in the setup with status 403. Unblock the devices on the blocked devices endpoint or start with another `SEED`. For a local stack `docker compose -f docker-compose.yml -f docker-compose.local-db.yml down -v` removes everything.
 - Run k6 on a different machine than the backend if you can. On one machine they compete for the CPU and the numbers are worse than the real ones.
 - Login and registration have their own rate limit per IP address. The ingest endpoint has none, so the test measures the backend, not the limiter.
