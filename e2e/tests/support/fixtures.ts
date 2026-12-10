@@ -1,30 +1,16 @@
 import { test as base, expect } from '@playwright/test';
 
-import { ADMIN_STATE, API_URL } from '../../env';
+import { ADMIN_STATE } from '../../env';
+import { createApiContext } from './api-session';
 import { DeviceApi } from './device-api';
-import { readStoredToken } from './storage';
 
 interface TestFixtures {
   devices: DeviceApi;
 }
 
-interface WorkerFixtures {
-  adminToken: string;
-}
-
-export const test = base.extend<TestFixtures, WorkerFixtures>({
-  adminToken: [
-    async ({}, use) => {
-      await use(readStoredToken(ADMIN_STATE));
-    },
-    { scope: 'worker' },
-  ],
-
-  devices: async ({ playwright, adminToken }, use) => {
-    const api = await playwright.request.newContext({
-      baseURL: API_URL,
-      extraHTTPHeaders: { Authorization: `Bearer ${adminToken}` },
-    });
+export const test = base.extend<TestFixtures>({
+  devices: async ({ playwright }, use) => {
+    const api = await createApiContext(playwright, ADMIN_STATE);
     const devices = new DeviceApi(api);
     try {
       await use(devices);

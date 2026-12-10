@@ -3,10 +3,12 @@ import { expect, Page, test } from '@playwright/test';
 import {
   ADMIN_PASSWORD,
   ADMIN_USERNAME,
+  API_URL,
   EMPTY_STATE,
   VIEWER_PASSWORD,
   VIEWER_USERNAME,
 } from '../env';
+import { AUTH_COOKIE } from './support/api-session';
 import { LoginPage, Navbar } from './support/pages';
 
 test.use({ storageState: EMPTY_STATE });
@@ -40,7 +42,10 @@ test('T6: sign out leaves no navbar and Back does not show a protected page', as
   await navbar.signOut.click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(navbar.navigation).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+  await expect
+    .poll(async () => (await page.context().cookies(API_URL)).some((cookie) => cookie.name === AUTH_COOKIE && cookie.value !== ''))
+    .toBe(false);
+  await expect.poll(async () => (await page.request.get(`${API_URL}/api/auth/me`)).status()).toBe(401);
 
   await page.goBack();
   await expect(page).toHaveURL(/\/login$/);

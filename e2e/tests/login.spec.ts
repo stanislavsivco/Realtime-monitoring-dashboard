@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-import { ADMIN_STATE, ADMIN_USERNAME, EMPTY_STATE } from '../env';
+import { ADMIN_STATE, ADMIN_USERNAME, API_URL, EMPTY_STATE } from '../env';
+import { AUTH_COOKIE } from './support/api-session';
 import { LoginPage, Navbar } from './support/pages';
 
 test.describe('without a session', () => {
@@ -57,19 +58,14 @@ test.describe('without a session', () => {
     }
   });
 
-  test('T9: an invalid token signs the user out', async ({ page }) => {
-    await new LoginPage(page).goto();
-    await page.evaluate((username) => {
-      localStorage.setItem('token', 'abc');
-      localStorage.setItem('username', username);
-      localStorage.setItem('role', 'ADMIN');
-    }, ADMIN_USERNAME);
+  test('T9: an invalid session cookie sends the user to /login', async ({ page }) => {
+    await page.context().addCookies([{ name: AUTH_COOKIE, value: 'abc', url: API_URL }]);
 
     await page.goto('/dashboard');
 
     await expect(page).toHaveURL(/\/login$/);
     await expect(new LoginPage(page).signInButton).toBeVisible();
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+    await expect(new Navbar(page).navigation).toHaveCount(0);
   });
 });
 
