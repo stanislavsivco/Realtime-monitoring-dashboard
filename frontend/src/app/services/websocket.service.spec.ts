@@ -1,5 +1,4 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
 import { Client } from '@stomp/stompjs';
 
 import { WebsocketService } from './websocket.service';
@@ -12,36 +11,24 @@ describe('WebsocketService', () => {
   let service: WebsocketService;
 
   beforeEach(() => {
-    localStorage.clear();
-    TestBed.configureTestingModule({
-      providers: [provideHttpClient()],
-    });
+    TestBed.configureTestingModule({});
     service = TestBed.inject(WebsocketService);
-  });
-
-  afterEach(() => {
-    localStorage.clear();
   });
 
   it('should be created', () => {
     expect(service).toBeTruthy();
   });
 
-  it('does not connect without a token', () => {
-    const activate = vi.spyOn(clientOf(service), 'activate').mockImplementation(() => undefined);
-
-    service.connect();
-
-    expect(activate).not.toHaveBeenCalled();
-  });
-
-  it('connects when a token is stored', () => {
-    localStorage.setItem('token', 'jwt-token');
+  it('connects when connect is called', () => {
     const activate = vi.spyOn(clientOf(service), 'activate').mockImplementation(() => undefined);
 
     service.connect();
 
     expect(activate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a token in the connect headers', () => {
+    expect(clientOf(service).connectHeaders).toEqual({});
   });
 
   it('closes the connection on disconnect', () => {

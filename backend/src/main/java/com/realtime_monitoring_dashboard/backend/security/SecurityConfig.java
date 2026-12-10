@@ -65,7 +65,8 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository())
-                        .requireCsrfProtectionMatcher(this::requiresCsrfProtection))
+                        .requireCsrfProtectionMatcher(this::requiresCsrfProtection)
+                        .sessionAuthenticationStrategy((authentication, request, response) -> { }))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex

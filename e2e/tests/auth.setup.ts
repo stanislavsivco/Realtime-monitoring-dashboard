@@ -7,14 +7,13 @@ import {
   ADMIN_PASSWORD,
   ADMIN_STATE,
   ADMIN_USERNAME,
-  API_URL,
   VIEWER_PASSWORD,
   VIEWER_STATE,
   VIEWER_USERNAME,
 } from '../env';
+import { createApiContext } from './support/api-session';
 import { deleteE2eDevices } from './support/device-api';
 import { LoginPage, Navbar } from './support/pages';
-import { readStoredToken } from './support/storage';
 
 setup.describe.configure({ mode: 'serial' });
 
@@ -39,10 +38,7 @@ setup('sign in as viewer and store the session', async ({ page }) => {
 });
 
 setup('remove devices left behind by earlier e2e runs', async ({ playwright }) => {
-  const api = await playwright.request.newContext({
-    baseURL: API_URL,
-    extraHTTPHeaders: { Authorization: `Bearer ${readStoredToken(ADMIN_STATE)}` },
-  });
+  const api = await createApiContext(playwright, ADMIN_STATE);
   try {
     await deleteE2eDevices(api);
   } finally {

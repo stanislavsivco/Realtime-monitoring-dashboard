@@ -195,6 +195,26 @@ class CookieAuthIntegrationTest {
     }
 
     @Test
+    void authenticatedReadKeepsTheCsrfCookie() throws Exception {
+        Csrf csrf = csrf();
+
+        mockMvc.perform(get("/api/devices").cookie(authCookie(ADMIN), csrf.cookie()))
+                .andExpect(status().isOk())
+                .andExpect(cookie().doesNotExist(CSRF_COOKIE));
+    }
+
+    @Test
+    void authenticatedWriteKeepsTheCsrfCookie() throws Exception {
+        Csrf csrf = csrf();
+
+        mockMvc.perform(createDevice()
+                        .cookie(authCookie(ADMIN), csrf.cookie())
+                        .header(CSRF_HEADER, csrf.token()))
+                .andExpect(status().isCreated())
+                .andExpect(cookie().doesNotExist(CSRF_COOKIE));
+    }
+
+    @Test
     void csrfTokenMustMatchItsCookie() throws Exception {
         Csrf first = csrf();
         Csrf second = csrf();
