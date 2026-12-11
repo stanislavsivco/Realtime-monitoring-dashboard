@@ -7,6 +7,7 @@ import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
 import com.realtime_monitoring_dashboard.backend.security.AuthCookieService;
 import com.realtime_monitoring_dashboard.backend.service.AuthService;
+import com.realtime_monitoring_dashboard.backend.service.AuthSession;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -26,18 +27,18 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponseDTO> register(@RequestBody @Valid RegisterRequestDTO request) {
-        AuthResponseDTO response = authService.register(request);
+        AuthSession session = authService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .header(HttpHeaders.SET_COOKIE, authCookieService.create(response.getToken()).toString())
-                .body(response);
+                .header(HttpHeaders.SET_COOKIE, authCookieService.create(session.token()).toString())
+                .body(session.user());
     }
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponseDTO> login(@RequestBody @Valid LoginRequestDTO request) {
-        AuthResponseDTO response = authService.login(request);
+        AuthSession session = authService.login(request);
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, authCookieService.create(response.getToken()).toString())
-                .body(response);
+                .header(HttpHeaders.SET_COOKIE, authCookieService.create(session.token()).toString())
+                .body(session.user());
     }
 
     @PostMapping("/logout")

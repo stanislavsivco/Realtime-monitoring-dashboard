@@ -1,6 +1,7 @@
 package com.realtime_monitoring_dashboard.backend.exception;
 
 import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,14 +18,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import com.realtime_monitoring_dashboard.backend.model.Alert;
+import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.model.Metric;
@@ -34,8 +37,11 @@ import com.realtime_monitoring_dashboard.backend.repository.AlertRepository;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
+import com.realtime_monitoring_dashboard.backend.security.AuthCookieService;
 import com.realtime_monitoring_dashboard.backend.security.JwtService;
 import com.realtime_monitoring_dashboard.backend.support.PostgresTestDatabase;
+
+import jakarta.servlet.http.Cookie;
 
 @SpringBootTest(properties = {
         "jwt.secret=api-edge-cases-jwt-secret-that-is-long-enough",
@@ -68,7 +74,7 @@ class ApiEdgeCasesIntegrationTest {
     private JwtService jwtService;
 
     private MockMvc mockMvc;
-    private String adminAuthorization;
+    private String adminToken;
     private Device device;
 
     @BeforeEach
@@ -81,7 +87,7 @@ class ApiEdgeCasesIntegrationTest {
         userRepository.deleteAll();
 
         userRepository.save(User.builder().username("edge-admin").password("unused").role(Role.ADMIN).build());
-        adminAuthorization = "Bearer " + jwtService.generateToken("edge-admin", Role.ADMIN.name(), 0);
+        adminToken = jwtService.generateToken("edge-admin", Role.ADMIN.name(), 0);
 
         device = deviceRepository.save(Device.builder()
                 .name("Edge-Server").type("Server").location("DC1").status(DeviceStatus.ONLINE).simulated(false).build());
@@ -97,10 +103,17 @@ class ApiEdgeCasesIntegrationTest {
         return "/api/devices/" + device.getId() + "/metrics";
     }
 
+    private RequestPostProcessor admin() {
+        return request -> {
+            request.setCookies(new Cookie(AuthCookieService.COOKIE_NAME, adminToken));
+            return csrf().postProcessRequest(request);
+        };
+    }
+
     @Test
     void onlyStartDateFiltersMetrics() throws Exception {
         mockMvc.perform(get(metricsPath()).param("startDate", "2026-02-01T00:00:00")
-                        .header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+                        .with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].timestamp").value(startsWith("2026-03-01")));
@@ -109,7 +122,7 @@ class ApiEdgeCasesIntegrationTest {
     @Test
     void onlyEndDateFiltersMetrics() throws Exception {
         mockMvc.perform(get(metricsPath()).param("endDate", "2026-02-01T00:00:00")
-                        .header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+                        .with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].timestamp").value(startsWith("2026-01-01")));
@@ -118,37 +131,49 @@ class ApiEdgeCasesIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"/metrics", "/analytics"})
     void missingDeviceReturns404(String suffix) throws Exception {
-        mockMvc.perform(get("/api/devices/999999" + suffix).header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+        mockMvc.perform(get("/api/devices/999999" + suffix).with(admin()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
 
     @Test
     void unknownSortOnMetricsReturns400() throws Exception {
-        mockMvc.perform(get(metricsPath()).param("sort", "foo").header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+        mockMvc.perform(get(metricsPath()).param("sort", "foo").with(admin()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
     }
 
     @Test
     void unknownSortOnAlertsReturns400() throws Exception {
-        mockMvc.perform(get("/api/alerts").param("sort", "foo").header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+        mockMvc.perform(get("/api/alerts").param("sort", "foo").with(admin()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
     }
 
     @Test
+    void alertsListShowsDeviceNameWithoutOpenSessionInView() throws Exception {
+        alertRepository.save(Alert.builder()
+                .device(device).severity(AlertSeverity.CRITICAL).message("CPU high")
+                .timestamp(RECENT).resolved(false).build());
+
+        mockMvc.perform(get("/api/alerts").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].deviceId").value(device.getId()))
+                .andExpect(jsonPath("$.content[0].deviceName").value("Edge-Server"));
+    }
+
+    @Test
     void validSortStillWorks() throws Exception {
-        mockMvc.perform(get(metricsPath()).param("sort", "timestamp,asc").header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+        mockMvc.perform(get(metricsPath()).param("sort", "timestamp,asc").with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].timestamp").value(startsWith("2026-01-01")));
-        mockMvc.perform(get("/api/alerts").param("sort", "timestamp,asc").header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+        mockMvc.perform(get("/api/alerts").param("sort", "timestamp,asc").with(admin()))
                 .andExpect(status().isOk());
     }
 
     @Test
     void wrongContentTypeReturns415() throws Exception {
-        mockMvc.perform(post("/api/auth/login").contentType(MediaType.TEXT_PLAIN).content("x"))
+        mockMvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.TEXT_PLAIN).content("x"))
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.status").value(415));
     }
@@ -156,7 +181,7 @@ class ApiEdgeCasesIntegrationTest {
     @Test
     void unsupportedAcceptReturns406AsJson() throws Exception {
         mockMvc.perform(get("/api/devices").accept(MediaType.APPLICATION_XML)
-                        .header(HttpHeaders.AUTHORIZATION, adminAuthorization))
+                        .with(admin()))
                 .andExpect(status().isNotAcceptable())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.status").value(406));
@@ -164,7 +189,7 @@ class ApiEdgeCasesIntegrationTest {
 
     @Test
     void validationErrorIsReturnedAsJsonEvenWithOtherAccept() throws Exception {
-        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}")
+        mockMvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")
                         .accept(MediaType.APPLICATION_XML))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
@@ -172,7 +197,7 @@ class ApiEdgeCasesIntegrationTest {
 
     @Test
     void createdDeviceIsRealAndOfflineEvenIfClientSendsStatus() throws Exception {
-        mockMvc.perform(post("/api/devices").header(HttpHeaders.AUTHORIZATION, adminAuthorization)
+        mockMvc.perform(post("/api/devices").with(admin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "New-Router", "type": "Router", "location": "KE", "status": "CRITICAL"}
@@ -184,7 +209,7 @@ class ApiEdgeCasesIntegrationTest {
 
     @Test
     void updatingDeviceKeepsItsStatusEvenIfClientSendsOne() throws Exception {
-        mockMvc.perform(put("/api/devices/" + device.getId()).header(HttpHeaders.AUTHORIZATION, adminAuthorization)
+        mockMvc.perform(put("/api/devices/" + device.getId()).with(admin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Renamed", "type": "Server", "location": "DC2", "status": "CRITICAL"}

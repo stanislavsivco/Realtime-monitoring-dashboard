@@ -6,6 +6,7 @@ import com.realtime_monitoring_dashboard.backend.model.Alert;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -20,6 +21,7 @@ public interface AlertRepository extends JpaRepository<Alert, Long> {
 
     boolean existsByDeviceIdAndSeverityAndResolvedFalse(Long deviceId, AlertSeverity severity);
 
+    @EntityGraph(attributePaths = "device")
     @Query ("SELECT a FROM Alert a WHERE " +
     "(:resolved IS NULL OR a.resolved = :resolved) AND " +
     "(:severity IS NULL OR a.severity = :severity)")

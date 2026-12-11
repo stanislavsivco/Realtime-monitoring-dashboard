@@ -21,7 +21,6 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import com.realtime_monitoring_dashboard.backend.dto.AuthResponseDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
@@ -57,15 +56,17 @@ class AuthServiceTest {
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(jwtService.generateToken("john", "VIEWER", 0)).thenReturn("token");
 
-        AuthResponseDTO response = authService.register(new RegisterRequestDTO("John", "securepass1"));
+        AuthSession session = authService.register(new RegisterRequestDTO("John", "securepass1"));
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getUsername()).isEqualTo("john");
         assertThat(captor.getValue().getPassword()).isEqualTo("hashed");
         assertThat(captor.getValue().getRole()).isEqualTo(Role.VIEWER);
-        assertThat(response.getUsername()).isEqualTo("john");
-        assertThat(response.getToken()).isEqualTo("token");
+        assertThat(session.user().getUsername()).isEqualTo("john");
+        assertThat(session.user().getRole()).isEqualTo(Role.VIEWER);
+        assertThat(session.token()).isEqualTo("token");
+        assertThat(session.toString()).doesNotContain("token=").doesNotContain("\"token\"");
     }
 
     @Test
@@ -96,13 +97,14 @@ class AuthServiceTest {
         when(userRepository.findByUsernameIgnoreCase("john")).thenReturn(Optional.of(user));
         when(jwtService.generateToken("john", "VIEWER", 0)).thenReturn("token");
 
-        AuthResponseDTO response = authService.login(new LoginRequestDTO("  JOHN ", "securepass1"));
+        AuthSession session = authService.login(new LoginRequestDTO("  JOHN ", "securepass1"));
 
         ArgumentCaptor<UsernamePasswordAuthenticationToken> captor =
                 ArgumentCaptor.forClass(UsernamePasswordAuthenticationToken.class);
         verify(authenticationManager).authenticate(captor.capture());
         assertThat(captor.getValue().getName()).isEqualTo("john");
-        assertThat(response.getUsername()).isEqualTo("john");
+        assertThat(session.user().getUsername()).isEqualTo("john");
+        assertThat(session.token()).isEqualTo("token");
     }
 
     @Test

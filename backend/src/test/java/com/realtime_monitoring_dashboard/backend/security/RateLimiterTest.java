@@ -86,6 +86,51 @@ class RateLimiterTest {
     }
 
     @Test
+    void releaseGivesTheAttemptBack() {
+        RateLimiter limiter = limiter(1, 100);
+        limiter.tryAcquire("1.1.1.1");
+
+        limiter.release("1.1.1.1");
+
+        assertThat(limiter.tryAcquire("1.1.1.1")).isZero();
+        assertThat(limiter.tryAcquire("1.1.1.1")).isPositive();
+    }
+
+    @Test
+    void releaseNeverGivesMoreThanWasTaken() {
+        RateLimiter limiter = limiter(1, 100);
+        limiter.tryAcquire("1.1.1.1");
+
+        limiter.release("1.1.1.1");
+        limiter.release("1.1.1.1");
+        limiter.release("1.1.1.1");
+
+        assertThat(limiter.tryAcquire("1.1.1.1")).isZero();
+        assertThat(limiter.tryAcquire("1.1.1.1")).isPositive();
+    }
+
+    @Test
+    void releaseOfUnknownAddressDoesNothing() {
+        RateLimiter limiter = limiter(1, 100);
+
+        limiter.release("9.9.9.9");
+
+        assertThat(limiter.trackedKeys()).isZero();
+    }
+
+    @Test
+    void releaseAfterTheWindowEndedDoesNotTouchTheNewWindow() {
+        RateLimiter limiter = limiter(1, 100);
+        limiter.tryAcquire("1.1.1.1");
+        now.addAndGet(Duration.ofMinutes(1).toMillis());
+
+        limiter.release("1.1.1.1");
+
+        assertThat(limiter.tryAcquire("1.1.1.1")).isZero();
+        assertThat(limiter.tryAcquire("1.1.1.1")).isPositive();
+    }
+
+    @Test
     void expiredEntriesAreRemovedSoMemoryDoesNotGrowForever() {
         RateLimiter limiter = limiter(5, 1_000);
         for (int i = 0; i < 100; i++) {
