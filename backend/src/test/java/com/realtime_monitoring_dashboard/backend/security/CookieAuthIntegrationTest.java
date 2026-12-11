@@ -92,9 +92,16 @@ class CookieAuthIntegrationTest {
         return "{\"name\": \"cookie-device-" + DEVICE_COUNTER.incrementAndGet() + "\", \"type\": \"Router\", \"location\": \"Kosice\"}";
     }
 
+    private MockHttpServletRequestBuilder loginRequest(String body) throws Exception {
+        Csrf csrf = csrf();
+        return post("/api/auth/login")
+                .cookie(csrf.cookie())
+                .header(CSRF_HEADER, csrf.token())
+                .contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
     private MvcResult login(String username) throws Exception {
-        return mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON).content(credentials(username)))
+        return mockMvc.perform(loginRequest(credentials(username)))
                 .andExpect(status().isOk())
                 .andReturn();
     }
@@ -103,10 +110,6 @@ class CookieAuthIntegrationTest {
         Cookie cookie = login(username).getResponse().getCookie(AUTH_COOKIE);
         assertThat(cookie).isNotNull();
         return cookie;
-    }
-
-    private String bearerToken(String username) throws Exception {
-        return JsonPath.read(login(username).getResponse().getContentAsString(), "$.token");
     }
 
     private Csrf csrf() throws Exception {
@@ -125,8 +128,7 @@ class CookieAuthIntegrationTest {
 
     @Test
     void loginSetsHttpOnlySecureCookie() throws Exception {
-        mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON).content(credentials(ADMIN)))
+        mockMvc.perform(loginRequest(credentials(ADMIN)))
                 .andExpect(status().isOk())
                 .andExpect(cookie().exists(AUTH_COOKIE))
                 .andExpect(cookie().httpOnly(AUTH_COOKIE, true))
@@ -138,11 +140,37 @@ class CookieAuthIntegrationTest {
 
     @Test
     void wrongPasswordSetsNoCookie() throws Exception {
-        mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\": \"" + ADMIN + "\", \"password\": \"wrong-password\"}"))
+        mockMvc.perform(loginRequest("{\"username\": \"" + ADMIN + "\", \"password\": \"wrong-password\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(cookie().doesNotExist(AUTH_COOKIE));
+    }
+
+    @Test
+    void loginResponseHasUserButNoToken() throws Exception {
+        mockMvc.perform(loginRequest(credentials(ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(ADMIN))
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andExpect(jsonPath("$.token").doesNotExist());
+    }
+
+    @Test
+    void loginWithoutCsrfTokenIsRejected() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON).content(credentials(ADMIN)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Missing or invalid CSRF token"))
+                .andExpect(cookie().doesNotExist(AUTH_COOKIE));
+    }
+
+    @Test
+    void registerWithoutCsrfTokenIsRejected() throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\": \"csrf-less-user\", \"password\": \"" + PASSWORD + "\"}"))
+                .andExpect(status().isForbidden());
+
+        assertThat(userRepository.findByUsernameIgnoreCase("csrf-less-user")).isEmpty();
     }
 
     @Test
@@ -254,19 +282,27 @@ class CookieAuthIntegrationTest {
     }
 
     @Test
-    void bearerTokenStillWorksWithoutCsrfToken() throws Exception {
-        mockMvc.perform(createDevice()
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken(ADMIN)))
-                .andExpect(status().isCreated());
+    void bearerHeaderIsNoLongerAccepted() throws Exception {
+        String adminJwt = authCookie(ADMIN).getValue();
+        long before = deviceRepository.count();
+
+        mockMvc.perform(get("/api/devices").header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(createDevice().header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(deviceRepository.count()).isEqualTo(before);
     }
 
     @Test
-    void bearerHeaderTakesPrecedenceOverCookie() throws Exception {
+    void bearerHeaderNextToTheCookieIsIgnored() throws Exception {
+        Csrf csrf = csrf();
+
         mockMvc.perform(createDevice()
-                        .cookie(authCookie(ADMIN))
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken(VIEWER)))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("You do not have permission to perform this action"));
+                        .cookie(authCookie(ADMIN), csrf.cookie())
+                        .header(CSRF_HEADER, csrf.token())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt"))
+                .andExpect(status().isCreated());
     }
 
     @Test

@@ -93,11 +93,8 @@ class WebSocketCookieAuthIntegrationTest {
     }
 
     @Test
-    void bearerHeaderInConnectFrameStillWorks() throws Exception {
-        StompSession session = connect(null, "Bearer " + token);
-
-        assertThat(session.isConnected()).isTrue();
-        session.disconnect();
+    void bearerHeaderInConnectFrameWithoutCookieIsRejected() {
+        assertThatThrownBy(() -> connect(null, "Bearer " + token)).isInstanceOf(ExecutionException.class);
     }
 
     @Test

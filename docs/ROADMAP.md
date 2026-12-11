@@ -211,6 +211,20 @@
   - Agent 1.2.0 saves the token in .device_token (mode 600 on Linux and macOS), sends it on every request, registers to get one when it is missing, registers again after a 401 and stops with [Already enrolled] on 409
   - The k6 load test uses the device tokens, a second run with the same SEED stops with 409 and asks for a new SEED
   - Tests: DeviceTokenFilterTest, DeviceTokenServiceTest, enrollment and reset in DeviceServiceTest and DeviceServiceIntegrationTest (PostgreSQL), controller tests, security matrix with a real token, schema and agent tests
+- Frontend on the HttpOnly cookie (PR 79, Peter, E2E and the CSRF fix by Stano):
+  - No token in localStorage, withCredentials and X-XSRF-TOKEN in the interceptor, GET /api/auth/me in the guard, WebSocket without the Authorization header
+  - CSRF fix: Spring rotated the CSRF token on every cookie-authenticated request (CsrfAuthenticationStrategy), the frontend token became invalid after the first request. The strategy is disabled in SecurityConfig
+  - E2E tests sign in through the cookie and send the CSRF token (e2e/tests/support/api-session.ts)
+- Finish the cookie transition and harden the backend (branch 98_feature/finish-cookie-auth-hardening):
+  - Login and register no longer return the token in the body, only username and role. The JWT lives only in the HttpOnly cookie (AuthSession keeps the token out of logs)
+  - The Bearer header is no longer accepted for users, neither for REST (JwtAuthenticationFilter) nor for STOMP CONNECT (StompAuthChannelInterceptor). Postman has to call GET /api/auth/csrf and log in with the cookie
+  - CSRF on every POST, PUT, PATCH and DELETE that carries the auth cookie and always on login and register (login CSRF). Agent endpoints (register, ingest, details) are exempt, an anonymous request without the cookie still gets 401 instead of 403
+  - The CI step that creates the e2e VIEWER fetches the CSRF token first
+  - Login rate limit counts only failed attempts: every attempt takes a slot first (so parallel guessing cannot pass the limit) and a successful login gives it back (RateLimiter.release). Registration still counts every attempt
+  - spring.jpa.open-in-view false. GET /api/alerts loaded the device of every alert lazily after the transaction, AlertRepository.findAlertsFiltered now fetches it with @EntityGraph (also removes the N+1 queries)
+  - The Docker image runs the backend as the non-root user app
+  - test-results/ in the repository root is ignored, the committed .last-run.json is removed
+  - Tests: cookie and CSRF on login, register and logout, Bearer rejected for REST and WebSocket, rate limit refunds, alerts list with open-in-view off (fails with LazyInitializationException without the fix), security matrix and revocation tests on the cookie
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
@@ -218,9 +232,8 @@
 - Unique index on devices.device_token_hash in the first Flyway migration (ddl-auto may skip it on the existing Neon table, the lookup then scans the small devices table)
 - Frontend (Peter): show the device details on the device detail page (GET /api/devices/{id}/details, uptime from bootTime, 404 means "no details yet")
 - More device data, OS specific: CPU temperature (Linux only), battery, CPU model and serial number (WMI on Windows, /sys/class/dmi on Linux), per-core CPU and swap as new metrics
-- Frontend (Peter): switch to the HttpOnly cookie. withCredentials on every request, GET /api/auth/csrf at startup and X-XSRF-TOKEN on every POST, PUT, PATCH and DELETE, GET /api/auth/me instead of reading username and role from localStorage, nothing about the token in localStorage, WebSocket without the Authorization header
-- Render: set AUTH_COOKIE_SAME_SITE=None on the backend, because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
-- After the frontend switched to the cookie: remove the token from the login and register response body, stop accepting the Bearer header for users and require CSRF on every POST, PUT, PATCH and DELETE except the agent endpoints
+- Render: check that AUTH_COOKIE_SAME_SITE=None is set on the backend (the services were suspended when PR 79 was merged), because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
+- Frontend (Peter): when GET /api/auth/csrf fails (cold start on Render), load the token again and retry once on 403 "Missing or invalid CSRF token", and remove the old token, username and role from localStorage at startup
 - Frontend: page with blocked devices (GET /api/devices/blocked, Unblock button calls DELETE /api/devices/blocked/{id}), and the delete confirmation should say that an agent device will be blocked
 - Health endpoint (Spring Boot Actuator, only /actuator/health public) for the Render health check and a docker-compose healthcheck
 - Lock the device row during ingest and the offline check, so a metric arriving at the same moment cannot be overwritten by OFFLINE (it heals itself with the next metric today)

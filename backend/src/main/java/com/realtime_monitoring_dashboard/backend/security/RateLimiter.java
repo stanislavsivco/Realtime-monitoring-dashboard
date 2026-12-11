@@ -61,6 +61,16 @@ public class RateLimiter {
         return toSeconds(window.start() + windowMillis - now);
     }
 
+    public void release(String key) {
+        long now = clock.getAsLong();
+        windows.computeIfPresent(key, (k, current) -> {
+            if (now - current.start() >= windowMillis || current.count() <= 0) {
+                return current;
+            }
+            return new Window(current.start(), current.count() - 1);
+        });
+    }
+
     int trackedKeys() {
         return windows.size();
     }

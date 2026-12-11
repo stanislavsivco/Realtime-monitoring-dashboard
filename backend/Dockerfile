@@ -12,7 +12,11 @@ RUN ./mvnw clean package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
+RUN addgroup -S app && adduser -S -G app app
+
 COPY --from=builder /app/target/*.jar app.jar
+
+USER app
 
 EXPOSE 8080
 

@@ -2,6 +2,7 @@ package com.realtime_monitoring_dashboard.backend.security;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -18,6 +19,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     static final String LOGIN_PATH = "/api/auth/login";
     static final String REGISTER_PATH = "/api/auth/register";
 
+    private static final Set<String> SUCCESS_IS_FREE = Set.of(LOGIN_PATH);
+
     private final Map<String, RateLimiter> limiters;
     private final SecurityErrorWriter errorWriter;
 
@@ -30,7 +33,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        RateLimiter limiter = limiters.get(AgentApiKeyFilter.applicationPath(request));
+        String path = AgentApiKeyFilter.applicationPath(request);
+        RateLimiter limiter = limiters.get(path);
         if (limiter == null || !HttpMethod.POST.matches(request.getMethod())) {
             filterChain.doFilter(request, response);
             return;
@@ -45,5 +49,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+
+        if (SUCCESS_IS_FREE.contains(path) && isSuccess(response.getStatus())) {
+            limiter.release(request.getRemoteAddr());
+        }
+    }
+
+    private static boolean isSuccess(int status) {
+        return status >= 200 && status < 300;
     }
 }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,6 +39,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -61,6 +63,8 @@ import com.realtime_monitoring_dashboard.backend.service.MetricService;
 import com.realtime_monitoring_dashboard.backend.service.ThresholdService;
 import com.realtime_monitoring_dashboard.backend.service.UserService;
 import com.realtime_monitoring_dashboard.backend.support.PostgresTestDatabase;
+
+import jakarta.servlet.http.Cookie;
 
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -111,7 +115,9 @@ class ApiSecurityIntegrationTest {
 
     private enum Access { PUBLIC, AGENT, AUTHENTICATED, ADMIN }
 
-    private enum BadCredential { MALFORMED_TOKEN, FOREIGN_SECRET_TOKEN, EXPIRED_TOKEN, UNKNOWN_USER_TOKEN, BASIC_SCHEME }
+    private enum BadCredential {
+        MALFORMED_TOKEN, FOREIGN_SECRET_TOKEN, EXPIRED_TOKEN, UNKNOWN_USER_TOKEN, BASIC_SCHEME, VALID_TOKEN_AS_BEARER_HEADER
+    }
 
     private record Endpoint(HttpMethod method, String template, Access access, String body) {
 
@@ -236,17 +242,30 @@ class ApiSecurityIntegrationTest {
         viewerToken = jwtService.generateToken(VIEWER_USERNAME, Role.VIEWER.name(), 0);
     }
 
-    private static String bearer(String token) {
-        return "Bearer " + token;
+    private static RequestPostProcessor session(String token) {
+        return request -> {
+            request.setCookies(new Cookie(AuthCookieService.COOKIE_NAME, token));
+            return request;
+        };
     }
 
-    private ResultActions perform(Endpoint endpoint, String authorization, String agentKey) throws Exception {
+    private static RequestPostProcessor authorizationHeader(String value) {
+        return request -> {
+            request.addHeader(HttpHeaders.AUTHORIZATION, value);
+            return request;
+        };
+    }
+
+    private ResultActions perform(Endpoint endpoint, RequestPostProcessor credential, String agentKey) throws Exception {
         MockHttpServletRequestBuilder builder = MockMvcRequestBuilders.request(endpoint.method(), endpoint.path());
         if (endpoint.body() != null) {
             builder.contentType(MediaType.APPLICATION_JSON).content(endpoint.body());
         }
-        if (authorization != null) {
-            builder.header(HttpHeaders.AUTHORIZATION, authorization);
+        if (credential != null) {
+            builder.with(credential);
+        }
+        if (endpoint.method() != HttpMethod.GET) {
+            builder.with(csrf());
         }
         if (agentKey != null) {
             builder.header(AgentApiKeyFilter.HEADER, agentKey);
@@ -269,29 +288,30 @@ class ApiSecurityIntegrationTest {
                 .allSatisfy(invocation -> assertThat(invocation.getMethod().getName()).isEqualTo("checkOfflineDevices"));
     }
 
-    private String authorizationFor(BadCredential credential) {
+    private RequestPostProcessor credentialFor(BadCredential credential) {
         SecretKey foreignKey = Keys.hmacShaKeyFor(FOREIGN_SECRET.getBytes(StandardCharsets.UTF_8));
         SecretKey ownKey = Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8));
         long now = System.currentTimeMillis();
 
         return switch (credential) {
-            case MALFORMED_TOKEN -> bearer("not.a.jwt");
-            case FOREIGN_SECRET_TOKEN -> bearer(Jwts.builder()
+            case MALFORMED_TOKEN -> session("not.a.jwt");
+            case FOREIGN_SECRET_TOKEN -> session(Jwts.builder()
                     .subject(ADMIN_USERNAME)
                     .claim("role", "ADMIN")
                     .issuedAt(new Date(now))
                     .expiration(new Date(now + 3_600_000))
                     .signWith(foreignKey)
                     .compact());
-            case EXPIRED_TOKEN -> bearer(Jwts.builder()
+            case EXPIRED_TOKEN -> session(Jwts.builder()
                     .subject(ADMIN_USERNAME)
                     .claim("role", "ADMIN")
                     .issuedAt(new Date(now - 7_200_000))
                     .expiration(new Date(now - 3_600_000))
                     .signWith(ownKey)
                     .compact());
-            case UNKNOWN_USER_TOKEN -> bearer(jwtService.generateToken("ghost-user", "ADMIN", 0));
-            case BASIC_SCHEME -> "Basic c2VjLWFkbWluOnVudXNlZA==";
+            case UNKNOWN_USER_TOKEN -> session(jwtService.generateToken("ghost-user", "ADMIN", 0));
+            case BASIC_SCHEME -> authorizationHeader("Basic c2VjLWFkbWluOnVudXNlZA==");
+            case VALID_TOKEN_AS_BEARER_HEADER -> authorizationHeader("Bearer " + adminToken);
         };
     }
 
@@ -335,20 +355,20 @@ class ApiSecurityIntegrationTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("authenticatedEndpoints")
     void viewerCanCallReadEndpoints(Endpoint endpoint) throws Exception {
-        assertAllowed(perform(endpoint, bearer(viewerToken), null));
+        assertAllowed(perform(endpoint, session(viewerToken), null));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("adminEndpoints")
     void viewerIsRejectedWithJson403OnAdminEndpoints(Endpoint endpoint) throws Exception {
-        assertRejected(perform(endpoint, bearer(viewerToken), null), 403);
+        assertRejected(perform(endpoint, session(viewerToken), null), 403);
         assertServicesUntouched();
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("userEndpoints")
     void adminCanCallEveryUserEndpoint(Endpoint endpoint) throws Exception {
-        assertAllowed(perform(endpoint, bearer(adminToken), null));
+        assertAllowed(perform(endpoint, session(adminToken), null));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -361,7 +381,7 @@ class ApiSecurityIntegrationTest {
     @MethodSource("agentEndpoints")
     void agentEndpointsRejectMissingOrWrongKeyEvenWithAdminJwt(Endpoint endpoint) throws Exception {
         assertRejected(perform(endpoint, null, null), 401);
-        assertRejected(perform(endpoint, bearer(adminToken), null), 401);
+        assertRejected(perform(endpoint, session(adminToken), null), 401);
         assertRejected(perform(endpoint, null, "wrong-key"), 401);
         assertRejected(perform(endpoint, null, AGENT_KEY + "x"), 401);
         assertRejected(perform(endpoint, null, AGENT_KEY.substring(1)), 401);
@@ -379,11 +399,11 @@ class ApiSecurityIntegrationTest {
     @ParameterizedTest
     @EnumSource(BadCredential.class)
     void invalidCredentialsAreTreatedAsAnonymous(BadCredential credential) throws Exception {
-        String authorization = authorizationFor(credential);
+        RequestPostProcessor badCredential = credentialFor(credential);
 
         for (Endpoint endpoint : ENDPOINTS) {
             if (endpoint.access() == Access.AUTHENTICATED || endpoint.access() == Access.ADMIN) {
-                assertRejected(perform(endpoint, authorization, null), 401);
+                assertRejected(perform(endpoint, badCredential, null), 401);
             }
         }
         assertServicesUntouched();
@@ -392,7 +412,7 @@ class ApiSecurityIntegrationTest {
     @Test
     void viewerCannotDeleteDevice() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/devices/1")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(viewerToken)))
+                        .with(session(viewerToken)).with(csrf()))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(deviceService);
@@ -401,7 +421,7 @@ class ApiSecurityIntegrationTest {
     @Test
     void adminCanDeleteDevice() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/devices/1")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)).with(csrf()))
                 .andExpect(status().isNoContent());
     }
 
@@ -410,7 +430,7 @@ class ApiSecurityIntegrationTest {
         String viewerTokenClaimingAdmin = jwtService.generateToken(VIEWER_USERNAME, Role.ADMIN.name(), 0);
 
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/devices/1")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(viewerTokenClaimingAdmin)))
+                        .with(session(viewerTokenClaimingAdmin)).with(csrf()))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(deviceService);
@@ -419,7 +439,7 @@ class ApiSecurityIntegrationTest {
     @Test
     void demotedAdminLosesAccessWithTheSameToken() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/devices/1")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)).with(csrf()))
                 .andExpect(status().isNoContent());
 
         User admin = userRepository.findByUsernameIgnoreCase(ADMIN_USERNAME).orElseThrow();
@@ -427,7 +447,7 @@ class ApiSecurityIntegrationTest {
         userRepository.save(admin);
 
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/devices/1")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)).with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
@@ -436,7 +456,7 @@ class ApiSecurityIntegrationTest {
         userRepository.delete(userRepository.findByUsernameIgnoreCase(ADMIN_USERNAME).orElseThrow());
 
         mockMvc.perform(MockMvcRequestBuilders.get("/api/devices")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)).with(csrf()))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -460,14 +480,14 @@ class ApiSecurityIntegrationTest {
     @ValueSource(strings = {"/v3/api-docs", "/swagger-ui.html", "/swagger-ui/index.html"})
     void removedSwaggerPathsDoNotExist(String path) throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get(path)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)).with(csrf()))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void viewerGetsDevicesWith200() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get("/api/devices")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(viewerToken)))
+                        .with(session(viewerToken)).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
     }

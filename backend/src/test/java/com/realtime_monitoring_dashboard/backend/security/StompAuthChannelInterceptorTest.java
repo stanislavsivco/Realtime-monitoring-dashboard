@@ -58,10 +58,10 @@ class StompAuthChannelInterceptorTest {
         return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 
-    private static StompHeaderAccessor connectWith(String authorization) {
+    private static StompHeaderAccessor connectWith(String cookieToken) {
         StompHeaderAccessor accessor = accessor(StompCommand.CONNECT);
-        if (authorization != null) {
-            accessor.addNativeHeader("Authorization", authorization);
+        if (cookieToken != null) {
+            accessor.setSessionAttributes(new HashMap<>(Map.of(AuthCookieHandshakeInterceptor.TOKEN_ATTRIBUTE, cookieToken)));
         }
         return accessor;
     }
@@ -77,7 +77,7 @@ class StompAuthChannelInterceptorTest {
 
     @Test
     void connectWithValidTokenSetsAuthenticatedUser() {
-        StompHeaderAccessor accessor = connectWith("Bearer " + jwtService.generateToken("john", "VIEWER", 0));
+        StompHeaderAccessor accessor = connectWith(jwtService.generateToken("john", "VIEWER", 0));
 
         interceptor.preSend(message(accessor), channel);
 
@@ -91,7 +91,8 @@ class StompAuthChannelInterceptorTest {
     @Test
     void stompCommandIsAuthenticatedLikeConnect() {
         StompHeaderAccessor accessor = accessor(StompCommand.STOMP);
-        accessor.addNativeHeader("Authorization", "Bearer " + jwtService.generateToken("john", "VIEWER", 0));
+        accessor.setSessionAttributes(new HashMap<>(Map.of(AuthCookieHandshakeInterceptor.TOKEN_ATTRIBUTE,
+                jwtService.generateToken("john", "VIEWER", 0))));
 
         interceptor.preSend(message(accessor), channel);
 
@@ -99,7 +100,7 @@ class StompAuthChannelInterceptorTest {
     }
 
     @Test
-    void connectWithoutAuthorizationHeaderIsRejected() {
+    void connectWithoutAuthCookieIsRejected() {
         StompHeaderAccessor accessor = connectWith(null);
 
         assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
@@ -107,19 +108,20 @@ class StompAuthChannelInterceptorTest {
         assertThat(accessor.getUser()).isNull();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", "Bearer", "Basic am9objpwYXNz", "bearer abc"})
-    void connectWithoutBearerTokenIsRejected(String authorization) {
-        StompHeaderAccessor accessor = connectWith(authorization);
+    @Test
+    void bearerHeaderWithoutAuthCookieIsRejected() {
+        StompHeaderAccessor accessor = connectWith(null);
+        accessor.addNativeHeader("Authorization", "Bearer " + jwtService.generateToken("john", "VIEWER", 0));
 
         assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
                 .isInstanceOf(AuthenticationCredentialsNotFoundException.class);
+        assertThat(accessor.getUser()).isNull();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Bearer ", "Bearer not-a-jwt", "Bearer a.b.c"})
-    void connectWithMalformedTokenIsRejected(String authorization) {
-        StompHeaderAccessor accessor = connectWith(authorization);
+    @ValueSource(strings = {"", "not-a-jwt", "a.b.c"})
+    void connectWithMalformedTokenIsRejected(String cookieToken) {
+        StompHeaderAccessor accessor = connectWith(cookieToken);
 
         assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
                 .isInstanceOf(BadCredentialsException.class);
@@ -130,7 +132,7 @@ class StompAuthChannelInterceptorTest {
     void connectWithTokenSignedByAnotherKeyIsRejected() {
         String foreign = new JwtService(OTHER_SECRET, 60_000).generateToken("john", "ADMIN", 0);
 
-        assertThatThrownBy(() -> interceptor.preSend(message(connectWith("Bearer " + foreign)), channel))
+        assertThatThrownBy(() -> interceptor.preSend(message(connectWith(foreign)), channel))
                 .isInstanceOf(BadCredentialsException.class);
     }
 
@@ -144,7 +146,7 @@ class StompAuthChannelInterceptorTest {
                 .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
                 .compact();
 
-        assertThatThrownBy(() -> interceptor.preSend(message(connectWith("Bearer " + expired)), channel))
+        assertThatThrownBy(() -> interceptor.preSend(message(connectWith(expired)), channel))
                 .isInstanceOf(BadCredentialsException.class);
     }
 
@@ -152,7 +154,7 @@ class StompAuthChannelInterceptorTest {
     void connectWithValidTokenRegistersSession() {
         String token = jwtService.generateToken("john", "VIEWER", 0);
 
-        interceptor.preSend(message(connectWith("Bearer " + token)), channel);
+        interceptor.preSend(message(connectWith(token)), channel);
 
         assertThat(sessionRegistry.snapshot()).containsKey(SESSION_ID);
         assertThat(sessionRegistry.snapshot().get(SESSION_ID).username()).isEqualTo("john");
@@ -162,7 +164,7 @@ class StompAuthChannelInterceptorTest {
     void connectWithRevokedTokenIsRejectedAndNotRegistered() {
         String revoked = jwtService.generateToken("john", "VIEWER", 7);
 
-        assertThatThrownBy(() -> interceptor.preSend(message(connectWith("Bearer " + revoked)), channel))
+        assertThatThrownBy(() -> interceptor.preSend(message(connectWith(revoked)), channel))
                 .isInstanceOf(BadCredentialsException.class);
         assertThat(sessionRegistry.snapshot()).isEmpty();
     }
@@ -175,7 +177,7 @@ class StompAuthChannelInterceptorTest {
                 .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
                 .compact();
 
-        assertThatThrownBy(() -> interceptor.preSend(message(connectWith("Bearer " + oldToken)), channel))
+        assertThatThrownBy(() -> interceptor.preSend(message(connectWith(oldToken)), channel))
                 .isInstanceOf(BadCredentialsException.class);
     }
 
@@ -183,7 +185,7 @@ class StompAuthChannelInterceptorTest {
     void connectForDeletedUserIsRejected() {
         String token = jwtService.generateToken("ghost", "VIEWER", 0);
 
-        assertThatThrownBy(() -> interceptor.preSend(message(connectWith("Bearer " + token)), channel))
+        assertThatThrownBy(() -> interceptor.preSend(message(connectWith(token)), channel))
                 .isInstanceOf(BadCredentialsException.class);
     }
 
@@ -222,12 +224,13 @@ class StompAuthChannelInterceptorTest {
     }
 
     @Test
-    void bearerHeaderTakesPrecedenceOverAuthCookie() {
+    void bearerHeaderIsIgnoredWhenAuthCookieIsPresent() {
         StompHeaderAccessor accessor = connectWithCookieToken(jwtService.generateToken("john", "VIEWER", 0));
         accessor.addNativeHeader("Authorization", "Bearer not-a-jwt");
 
-        assertThatThrownBy(() -> interceptor.preSend(message(accessor), channel))
-                .isInstanceOf(BadCredentialsException.class);
+        interceptor.preSend(message(accessor), channel);
+
+        assertThat(accessor.getUser().getName()).isEqualTo("john");
     }
 
     @Test

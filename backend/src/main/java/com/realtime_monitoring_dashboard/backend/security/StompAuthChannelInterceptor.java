@@ -3,7 +3,6 @@ package com.realtime_monitoring_dashboard.backend.security;
 import java.security.Principal;
 import java.util.Map;
 
-import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp.StompCommand;
@@ -26,7 +25,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
-    private static final String BEARER_PREFIX = "Bearer ";
     private static final String TOPIC_PREFIX = "/topic/";
 
     private final JwtService jwtService;
@@ -75,11 +73,6 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
     }
 
     private String resolveToken(StompHeaderAccessor accessor) {
-        String header = accessor.getFirstNativeHeader(HttpHeaders.AUTHORIZATION);
-        if (header != null && header.startsWith(BEARER_PREFIX)) {
-            return header.substring(BEARER_PREFIX.length());
-        }
-
         Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
         Object cookieToken = sessionAttributes == null
                 ? null

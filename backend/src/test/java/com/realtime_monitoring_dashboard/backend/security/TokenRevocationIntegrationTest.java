@@ -1,6 +1,7 @@
 package com.realtime_monitoring_dashboard.backend.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -23,12 +23,13 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
-import com.jayway.jsonpath.JsonPath;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
 import com.realtime_monitoring_dashboard.backend.support.PostgresTestDatabase;
 
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+
+import jakarta.servlet.http.Cookie;
 
 @SpringBootTest(properties = {
         "jwt.secret=" + TokenRevocationIntegrationTest.JWT_SECRET,
@@ -67,27 +68,31 @@ class TokenRevocationIntegrationTest {
     }
 
     private String tokenFrom(ResultActions result) throws Exception {
-        return JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.token");
+        return result.andReturn().getResponse().getCookie(AuthCookieService.COOKIE_NAME).getValue();
+    }
+
+    private static Cookie session(String token) {
+        return new Cookie(AuthCookieService.COOKIE_NAME, token);
     }
 
     private String register(String username) throws Exception {
-        return tokenFrom(mockMvc.perform(post("/api/auth/register")
+        return tokenFrom(mockMvc.perform(post("/api/auth/register").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(credentials(username)))
                 .andExpect(status().isCreated()));
     }
 
     private String login(String username) throws Exception {
-        return tokenFrom(mockMvc.perform(post("/api/auth/login")
+        return tokenFrom(mockMvc.perform(post("/api/auth/login").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(credentials(username)))
                 .andExpect(status().isOk()));
     }
 
     private ResultActions devices(String token) throws Exception {
-        return mockMvc.perform(get("/api/devices").header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+        return mockMvc.perform(get("/api/devices").cookie(session(token)));
     }
 
     private ResultActions logout(String token) throws Exception {
-        return mockMvc.perform(post("/api/auth/logout").header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+        return mockMvc.perform(post("/api/auth/logout").cookie(session(token)).with(csrf()));
     }
 
     @Test

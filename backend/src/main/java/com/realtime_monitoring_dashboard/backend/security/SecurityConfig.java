@@ -8,7 +8,6 @@ import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -37,7 +36,9 @@ import lombok.RequiredArgsConstructor;
 public class SecurityConfig {
 
     private static final Set<String> CSRF_SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
-    private static final String BEARER_PREFIX = "Bearer ";
+    private static final Set<String> AGENT_PATHS = Set.of(
+            "/api/devices/register", "/api/devices/ingest", "/api/devices/details");
+    private static final Set<String> CSRF_ANONYMOUS_PATHS = Set.of("/api/auth/login", "/api/auth/register");
 
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
@@ -132,12 +133,12 @@ public class SecurityConfig {
             return false;
         }
 
-        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (authorization != null && authorization.startsWith(BEARER_PREFIX)) {
+        String path = AgentApiKeyFilter.applicationPath(request);
+        if (AGENT_PATHS.contains(path)) {
             return false;
         }
 
-        return authCookieService.read(request).isPresent();
+        return CSRF_ANONYMOUS_PATHS.contains(path) || authCookieService.read(request).isPresent();
     }
 
     public static List<String> parseOrigins(String raw) {

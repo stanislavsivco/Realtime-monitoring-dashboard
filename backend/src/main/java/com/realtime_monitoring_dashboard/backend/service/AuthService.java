@@ -28,7 +28,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
 
-    public AuthResponseDTO register(RegisterRequestDTO request) {
+    public AuthSession register(RegisterRequestDTO request) {
         String username = UsernameNormalizer.normalize(request.getUsername());
 
         if (userRepository.existsByUsernameIgnoreCase(username)) {
@@ -43,13 +43,13 @@ public class AuthService {
 
         try {
             User saved = userRepository.saveAndFlush(user);
-            return buildResponse(saved);
+            return buildSession(saved);
         } catch (DataIntegrityViolationException ex) {
             throw usernameTaken(username);
         }
     }
 
-    public AuthResponseDTO login(LoginRequestDTO request) {
+    public AuthSession login(LoginRequestDTO request) {
         String username = UsernameNormalizer.normalize(request.getUsername());
 
         authenticationManager.authenticate(
@@ -58,7 +58,7 @@ public class AuthService {
         User user = userRepository.findByUsernameIgnoreCase(username)
                 .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
 
-        return buildResponse(user);
+        return buildSession(user);
     }
 
     @Transactional
@@ -79,12 +79,12 @@ public class AuthService {
         return new UsernameAlreadyExistsException("Username '" + username + "' is already taken");
     }
 
-    private AuthResponseDTO buildResponse(User user) {
+    private AuthSession buildSession(User user) {
         String token = jwtService.generateToken(user.getUsername(), user.getRole().name(), user.getTokenVersion());
-        return AuthResponseDTO.builder()
-                .token(token)
+        AuthResponseDTO response = AuthResponseDTO.builder()
                 .username(user.getUsername())
                 .role(user.getRole())
                 .build();
+        return new AuthSession(token, response);
     }
 }

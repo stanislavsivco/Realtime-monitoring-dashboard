@@ -31,6 +31,7 @@ import com.realtime_monitoring_dashboard.backend.exception.UsernameAlreadyExists
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.security.AuthCookieService;
 import com.realtime_monitoring_dashboard.backend.service.AuthService;
+import com.realtime_monitoring_dashboard.backend.service.AuthSession;
 
 @ExtendWith(MockitoExtension.class)
 class AuthControllerTest {
@@ -51,12 +52,11 @@ class AuthControllerTest {
                 .build();
     }
 
-    private static AuthResponseDTO authResponse(String username) {
-        return AuthResponseDTO.builder()
-                .token("jwt.token.here")
+    private static AuthSession authResponse(String username) {
+        return new AuthSession("jwt.token.here", AuthResponseDTO.builder()
                 .username(username)
                 .role(Role.VIEWER)
-                .build();
+                .build());
     }
 
     private static void expectAuthCookie(ResultActions result) throws Exception {
@@ -69,7 +69,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void registerReturns201WithToken() throws Exception {
+    void registerReturns201WithUserButWithoutToken() throws Exception {
         when(authService.register(any(RegisterRequestDTO.class))).thenReturn(authResponse("john"));
         String body = """
                 {"username": "john", "password": "securepass1"}
@@ -77,7 +77,7 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.token").value("jwt.token.here"))
+                .andExpect(jsonPath("$.token").doesNotExist())
                 .andExpect(jsonPath("$.username").value("john"))
                 .andExpect(jsonPath("$.role").value("VIEWER"));
 
@@ -162,7 +162,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void loginReturns200WithToken() throws Exception {
+    void loginReturns200WithUserButWithoutToken() throws Exception {
         when(authService.login(any(LoginRequestDTO.class))).thenReturn(authResponse("john"));
         String body = """
                 {"username": "john", "password": "securepass1"}
@@ -170,7 +170,9 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").value("jwt.token.here"));
+                .andExpect(jsonPath("$.username").value("john"))
+                .andExpect(jsonPath("$.role").value("VIEWER"))
+                .andExpect(jsonPath("$.token").doesNotExist());
 
         verify(authService).login(any(LoginRequestDTO.class));
     }
