@@ -28,7 +28,8 @@ test('T17: dashboard groups devices by type and shows the selected device', asyn
 
       await dashboard.deviceRow(fixture.name).click();
       await expect(dashboard.detailName).toHaveText(fixture.name);
-      await expect(dashboard.detailSub).toContainText(`${fixture.location} \u00B7 ${fixture.type}`);
+      await expect(dashboard.detailSub).toHaveText(`Location: ${fixture.location}`);
+      await expect(dashboard.deviceRow(fixture.name)).toContainText(fixture.type);
     }
   } finally {
     await context.close();
@@ -62,12 +63,14 @@ test('T18: dashboard of a second session follows add, edit and delete of a devic
     await devicesPage.fillForm({ name, type: 'Server', location: 'E2E Live A' });
     expect(await devicesPage.save()).toBe(201);
     await expect(dashboard.deviceRow(name)).toBeVisible(liveTimeout);
-    await expect(dashboard.deviceRow(name)).toContainText('E2E Live A');
+    await dashboard.deviceRow(name).click();
+    await expect(dashboard.detailName).toHaveText(name);
+    await expect(dashboard.detailSub).toHaveText('Location: E2E Live A');
 
     await devicesPage.editButton(name).click();
     await devicesPage.locationInput.fill('E2E Live B');
     expect(await devicesPage.save()).toBe(200);
-    await expect(dashboard.deviceRow(name)).toContainText('E2E Live B', liveTimeout);
+    await expect(dashboard.detailSub).toHaveText('Location: E2E Live B', liveTimeout);
 
     await devicesPage.deleteButton(name).click();
     expect(await devicesPage.confirmDelete(name)).toBe(204);
