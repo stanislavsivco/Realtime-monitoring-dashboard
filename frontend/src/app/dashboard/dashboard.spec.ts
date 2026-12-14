@@ -1,30 +1,55 @@
+import { Directive, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { BaseChartDirective } from 'ng2-charts';
 import { Subject } from 'rxjs';
 
 import { Dashboard } from './dashboard';
 import { DeviceDTO } from '../services/device.service';
 import { MetricDTO } from '../services/metric.service';
+import { ThresholdDTO } from '../services/threshold.service';
 import { WebsocketService } from '../services/websocket.service';
 
 const DEVICES_URL = 'http://localhost:8080/api/devices';
 
-function createDevice(id: number, type: string, simulated: boolean = false): DeviceDTO {
-  return { id: id, name: 'device-' + id, type: type, location: 'DC1', status: 'ONLINE', simulated: simulated };
+@Directive({ selector: 'canvas[baseChart]' })
+class FakeChart {
+  type = input<string>();
+  data = input<unknown>();
+  options = input<unknown>();
 }
 
-function createMetric(deviceId: number, cpu: number): MetricDTO {
+function createDevice(id: number, type: string, status: string = 'ONLINE', simulated: boolean = false): DeviceDTO {
+  return { id: id, name: 'device-' + id, type: type, location: 'DC1', status: status, simulated: simulated };
+}
+
+function createMetric(deviceId: number, cpu: number, minutesAgo: number = 0): MetricDTO {
   return {
     id: 1,
     deviceId: deviceId,
-    timestamp: '2026-11-16T12:00:00',
+    timestamp: new Date(Date.now() - minutesAgo * 60 * 1000).toISOString(),
     disk: 30,
     ram: 40,
     latencyMs: 20,
     cpu: cpu,
     networkInMbps: 5,
     networkOutMbps: 6,
+  };
+}
+
+function createThresholds(deviceId: number): ThresholdDTO {
+  return {
+    id: null,
+    deviceId: deviceId,
+    cpuWarning: 80,
+    cpuCritical: 90,
+    ramWarning: 80,
+    ramCritical: 90,
+    diskWarning: 75,
+    diskCritical: 90,
+    latencyWarningMs: 100,
+    latencyCriticalMs: 250,
   };
 }
 
@@ -50,7 +75,9 @@ describe('Dashboard', () => {
         provideHttpClientTesting(),
         { provide: WebsocketService, useValue: { connect: connect, metrics$: metrics$, devices$: devices$, deletedDevices$: deletedDevices$ } },
       ],
-    }).compileComponents();
+    })
+      .overrideComponent(Dashboard, { remove: { imports: [BaseChartDirective] }, add: { imports: [FakeChart] } })
+      .compileComponents();
 
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Dashboard);
@@ -66,8 +93,10 @@ describe('Dashboard', () => {
     http.expectOne(DEVICES_URL).flush(list);
   }
 
-  function loadLatestMetric(metric: MetricDTO): void {
+  function loadDeviceData(metric: MetricDTO, history: MetricDTO[] = []): void {
     http.expectOne(`${DEVICES_URL}/${metric.deviceId}/metrics/latest`).flush(metric);
+    http.expectOne((request) => request.url === `${DEVICES_URL}/${metric.deviceId}/metrics`).flush({ content: history });
+    http.expectOne(`${DEVICES_URL}/${metric.deviceId}/thresholds`).flush(createThresholds(metric.deviceId));
   }
 
   it('connects the websocket when it starts', () => {
@@ -76,56 +105,168 @@ describe('Dashboard', () => {
     expect(connect).toHaveBeenCalledTimes(1);
   });
 
-  it('selects the first computer and loads its latest metric', () => {
+  it('shows all devices and selects the first one with its data', () => {
     loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Server')]);
-    loadLatestMetric(createMetric(1, 42));
+    loadDeviceData(createMetric(1, 42));
 
-    expect(component.selectedCategory()).toBe('computers');
-    expect(component.visibleDevices().map((device) => device.id)).toEqual([1]);
+    expect(component.selectedFilter()).toBe('all');
+    expect(component.visibleDevices().map((device) => device.id)).toEqual([1, 2]);
     expect(component.selectedDeviceId()).toBe(1);
     expect(component.cpuUsage()).toBe(42);
-    expect(component.ramUsage()).toBe(40);
-    expect(component.networkOutUsage()).toBe(6);
+    expect(component.thresholds()?.cpuWarning).toBe(80);
   });
 
-  it('switches category and loads the metric of the first device there', () => {
-    loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Server')]);
-    loadLatestMetric(createMetric(1, 42));
+  it('asks for the last hour of history and keeps it from the oldest metric', () => {
+    loadDevices([createDevice(1, 'Laptop')]);
 
-    component.selectCategory('servers');
-    loadLatestMetric(createMetric(2, 77));
+    http.expectOne(`${DEVICES_URL}/1/metrics/latest`).flush(createMetric(1, 30));
+    const request = http.expectOne((item) => item.url === `${DEVICES_URL}/1/metrics`);
+    expect(request.request.params.get('size')).toBe('1000');
+    expect(request.request.params.get('startDate')).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+    request.flush({ content: [createMetric(1, 30, 1), createMetric(1, 20, 10)] });
+    http.expectOne(`${DEVICES_URL}/1/thresholds`).flush(createThresholds(1));
 
+    expect(component.history().map((metric) => metric.cpu)).toEqual([20, 30]);
+    expect(component.cpuChartData().datasets[0].data).toEqual([20, 30]);
+    expect(component.getChange('cpu')).toBe(10);
+    expect(component.formatChange('cpu', 'pp')).toBe('+10 pp');
+  });
+
+  it('filters by device type', () => {
+    loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Server'), createDevice(3, 'Router')]);
+    loadDeviceData(createMetric(1, 42));
+
+    component.selectFilter('servers');
+    loadDeviceData(createMetric(2, 77));
+
+    expect(component.visibleDevices().map((device) => device.id)).toEqual([2]);
     expect(component.selectedDeviceId()).toBe(2);
     expect(component.cpuUsage()).toBe(77);
   });
 
-  it('clears the selection and the metrics for a category without devices', () => {
-    loadDevices([createDevice(1, 'Laptop')]);
-    loadLatestMetric(createMetric(1, 42));
+  it('filters by status across all device types', () => {
+    loadDevices([
+      createDevice(1, 'Laptop', 'ONLINE'),
+      createDevice(2, 'Server', 'CRITICAL'),
+      createDevice(3, 'Router', 'CRITICAL'),
+    ]);
+    loadDeviceData(createMetric(1, 42));
 
-    component.selectCategory('routers');
+    component.selectFilter('critical');
+    loadDeviceData(createMetric(2, 95));
+
+    expect(component.visibleDevices().map((device) => device.id)).toEqual([2, 3]);
+    expect(component.selectedDeviceId()).toBe(2);
+  });
+
+  it('keeps the selected device when the new filter still shows it', () => {
+    loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Server')]);
+    loadDeviceData(createMetric(1, 42));
+
+    component.selectFilter('computers');
+
+    expect(component.selectedDeviceId()).toBe(1);
+  });
+
+  it('keeps the selected device when it changes status and leaves the filter', () => {
+    loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Laptop')]);
+    loadDeviceData(createMetric(1, 42));
+    component.selectFilter('ok');
+
+    devices$.next(createDevice(1, 'Laptop', 'CRITICAL'));
+
+    expect(component.visibleDevices().map((device) => device.id)).toEqual([2]);
+    expect(component.selectedDeviceId()).toBe(1);
+  });
+
+  it('clears the selection and the metrics for a filter without devices', () => {
+    loadDevices([createDevice(1, 'Laptop')]);
+    loadDeviceData(createMetric(1, 42));
+
+    component.selectFilter('routers');
 
     expect(component.selectedDeviceId()).toBeNull();
     expect(component.cpuUsage()).toBeNull();
+    expect(component.history().length).toBe(0);
     expect(component.selectedDevice()).toBeNull();
   });
 
-  it('applies websocket metrics only for the selected device', () => {
+  it('counts the devices of every filter', () => {
+    loadDevices([
+      createDevice(1, 'Laptop', 'ONLINE'),
+      createDevice(2, 'Server', 'WARNING'),
+      createDevice(3, 'Router', 'OFFLINE'),
+    ]);
+    loadDeviceData(createMetric(1, 42));
+
+    expect(component.countDevices('all')).toBe(3);
+    expect(component.countDevices('ok')).toBe(1);
+    expect(component.countDevices('warning')).toBe(1);
+    expect(component.countDevices('critical')).toBe(0);
+    expect(component.countDevices('servers')).toBe(1);
+    expect(component.countDevices('routers')).toBe(1);
+  });
+
+  it('searches devices by name', () => {
+    loadDevices([createDevice(1, 'Laptop'), createDevice(12, 'Server'), createDevice(3, 'Router')]);
+    loadDeviceData(createMetric(1, 42));
+
+    component.searchText.set('DEVICE-1');
+
+    expect(component.visibleDevices().map((device) => device.id)).toEqual([1, 12]);
+  });
+
+  it('applies websocket metrics only for the selected device and adds them to the history', () => {
     loadDevices([createDevice(1, 'Laptop')]);
-    loadLatestMetric(createMetric(1, 10));
+    loadDeviceData(createMetric(1, 10));
 
     metrics$.next(createMetric(2, 99));
     expect(component.cpuUsage()).toBe(10);
+    expect(component.history().length).toBe(0);
 
     metrics$.next(createMetric(1, 55));
     expect(component.cpuUsage()).toBe(55);
+    expect(component.history().map((metric) => metric.cpu)).toEqual([55]);
+  });
+
+  it('drops metrics older than one hour from the history', () => {
+    loadDevices([createDevice(1, 'Laptop')]);
+    loadDeviceData(createMetric(1, 10), [createMetric(1, 10, 30), createMetric(1, 5, 70)]);
+
+    metrics$.next(createMetric(1, 15));
+
+    expect(component.history().map((metric) => metric.cpu)).toEqual([10, 15]);
+  });
+
+  it('collects the cpu values of every device for the small charts', () => {
+    loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Server')]);
+    loadDeviceData(createMetric(1, 10));
+
+    metrics$.next(createMetric(2, 40));
+    metrics$.next(createMetric(2, 60));
+
+    expect(component.cpuHistory().get(2)).toEqual([40, 60]);
+    expect(component.getDeviceCpuText(2)).toBe('60%');
+    expect(component.getDeviceCpuText(1)).toBe('–');
+    expect(component.getSparklinePoints(2)).not.toBe('');
+  });
+
+  it('computes the share of the warning limit', () => {
+    loadDevices([createDevice(1, 'Laptop')]);
+    loadDeviceData(createMetric(1, 40));
+
+    expect(component.getBarWidth('cpu')).toBe(50);
+    expect(component.radarChartData().datasets[0].data).toEqual([50, 50, 40, 20]);
+    expect(component.formatValue('cpu')).toBe('40 %');
+    expect(component.formatValue('ping')).toBe('20 ms');
+    expect(component.formatValue('networkIn')).toBe('5 Mbps');
   });
 
   it('adds a device announced over the websocket and selects it', () => {
     loadDevices([]);
 
     devices$.next(createDevice(7, 'Laptop'));
-    loadLatestMetric(createMetric(7, 33));
+    loadDeviceData(createMetric(7, 33));
 
     expect(component.devices().length).toBe(1);
     expect(component.selectedDeviceId()).toBe(7);
@@ -133,9 +274,9 @@ describe('Dashboard', () => {
 
   it('replaces a known device instead of adding it twice', () => {
     loadDevices([createDevice(1, 'Laptop')]);
-    loadLatestMetric(createMetric(1, 10));
+    loadDeviceData(createMetric(1, 10));
 
-    devices$.next({ ...createDevice(1, 'Laptop'), status: 'CRITICAL' });
+    devices$.next(createDevice(1, 'Laptop', 'CRITICAL'));
 
     expect(component.devices().length).toBe(1);
     expect(component.devices()[0].status).toBe('CRITICAL');
@@ -143,10 +284,10 @@ describe('Dashboard', () => {
 
   it('removes a deleted device and selects the next one', () => {
     loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Laptop')]);
-    loadLatestMetric(createMetric(1, 10));
+    loadDeviceData(createMetric(1, 10));
 
     deletedDevices$.next(1);
-    loadLatestMetric(createMetric(2, 20));
+    loadDeviceData(createMetric(2, 20));
 
     expect(component.devices().map((device) => device.id)).toEqual([2]);
     expect(component.selectedDeviceId()).toBe(2);
@@ -161,6 +302,7 @@ describe('Dashboard', () => {
     expect(component.devices().length).toBe(0);
     expect(component.visibleDevices().length).toBe(0);
     expect(component.selectedDeviceId()).toBeNull();
+    expect(component.devicesError()).not.toBe('');
   });
 
   it('maps device types to categories', () => {
@@ -173,28 +315,23 @@ describe('Dashboard', () => {
     expect(component.getCategory(createDevice(1, 'Laptop'))).toBe('computers');
   });
 
-  it('maps statuses to css classes', () => {
+  it('maps statuses to css classes and labels', () => {
     loadDevices([]);
 
-    expect(component.getStatusClass('ONLINE')).toBe('online');
+    expect(component.getStatusClass('ONLINE')).toBe('ok');
     expect(component.getStatusClass('WARNING')).toBe('warning');
     expect(component.getStatusClass('CRITICAL')).toBe('critical');
     expect(component.getStatusClass('OFFLINE')).toBe('offline');
+    expect(component.getStatusLabel('ONLINE')).toBe('Healthy');
+    expect(component.getStatusLabel('OFFLINE')).toBe('Offline');
   });
 
   it('labels the source of a device', () => {
     loadDevices([]);
 
-    expect(component.getSourceLabel(createDevice(1, 'Server', true))).toBe('Simulated');
-    expect(component.getSourceClass(createDevice(1, 'Server', true))).toBe('simulated');
-    expect(component.getSourceLabel(createDevice(1, 'Server', false))).toBe('Live agent');
-    expect(component.getSourceClass(createDevice(1, 'Server', false))).toBe('agent');
-  });
-
-  it('formats network values', () => {
-    loadDevices([]);
-
-    expect(component.formatNetwork(null)).toBe('–');
-    expect(component.formatNetwork(12)).toBe('12 Mbps');
+    expect(component.getSourceLabel(createDevice(1, 'Server', 'ONLINE', true))).toBe('Simulated');
+    expect(component.getSourceClass(createDevice(1, 'Server', 'ONLINE', true))).toBe('simulated');
+    expect(component.getSourceLabel(createDevice(1, 'Server', 'ONLINE', false))).toBe('Agent');
+    expect(component.getSourceClass(createDevice(1, 'Server', 'ONLINE', false))).toBe('agent');
   });
 });

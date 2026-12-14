@@ -50,8 +50,12 @@ export class Navbar {
     return this.navigation.getByRole('link', { name, exact: true });
   }
 
-  user(username: string, role: string): Locator {
-    return this.navigation.getByText(`${username} (${role})`, { exact: true });
+  user(username: string, role: 'ADMIN' | 'VIEWER'): Locator {
+    const label = role === 'ADMIN' ? 'Administrator' : 'Viewer';
+    return this.navigation
+      .locator('.user')
+      .filter({ has: this.navigation.page().getByText(username, { exact: true }) })
+      .filter({ has: this.navigation.page().getByText(label, { exact: true }) });
   }
 }
 
@@ -178,10 +182,12 @@ export class DashboardPage {
   }
 
   categoryButton(name: 'Computers' | 'Servers' | 'Routers'): Locator {
-    return this.page.getByRole('button', { name, exact: true });
+    return this.page
+      .getByRole('region', { name: 'Device filters' })
+      .getByRole('button', { name: new RegExp(`${name}$`) });
   }
 
   deviceRow(name: string): Locator {
-    return this.page.getByRole('button', { name: containing(name) });
+    return this.page.locator('#device-list').getByRole('button', { name: containing(name) });
   }
 }
