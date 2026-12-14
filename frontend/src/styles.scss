@@ -1,17 +1,39 @@
 @use '@angular/material' as mat;
 
 :root {
-  --accent: #ec1263;
+  --accent: #e1115e;
+  --accent-soft: #fde8f0;
+  --accent-text: #b20d4c;
+
   --bg: #f3f4fb;
   --surface: #ffffff;
-  --border: #eef0f6;
+  --surface-alt: #f5f6fa;
+  --border: #e6e8f0;
+  --border-light: #eef0f6;
+  --border-strong: #7a8393;
+
   --text: #1f2430;
-  --text-muted: gray;
-  --text-faint: #b3b6c4;
-  --disk-color: #10b981;
-  --ram-color: #6366f1;
-  --navbar-height: 60px;
-  --ok: #16a34a;
+  --text-muted: #5b6372;
+  --text-faint: #6b7280;
+
+  --ok: #0f794a;
+  --ok-soft: #e2f3e9;
+  --warning: #ac6105;
+  --warning-soft: #fdedd3;
+  --critical: #d42d3f;
+  --critical-soft: #fbe3e6;
+  --offline: #6b7484;
+  --offline-soft: #eceef2;
+
+  --cpu-color: #e1115e;
+  --ram-color: #7c3aed;
+  --disk-color: #2563eb;
+  --net-in-color: #0e7490;
+  --net-out-color: #64748b;
+  --ping-color: #475569;
+  --temp-color: #c2410c;
+
+  --navbar-height: 66px;
   --warn: #d97706;
   --crit: #dc2626;
 }
@@ -30,7 +52,7 @@ body {
   color-scheme: light;
   background-color: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
   margin: 0;
   height: 100%;
 }

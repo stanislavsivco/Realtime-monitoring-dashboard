@@ -1,13 +1,24 @@
 import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
 import { Subscription, interval } from 'rxjs';
+import { Chart, ChartConfiguration, ChartData, ChartDataset } from 'chart.js';
+import { BaseChartDirective, provideCharts, withDefaultRegisterables } from 'ng2-charts';
 import { MetricService, MetricDTO } from '../services/metric.service';
 import { WebsocketService } from '../services/websocket.service';
 import { DeviceService, DeviceDTO } from '../services/device.service';
+import { ThresholdService, ThresholdDTO } from '../services/threshold.service';
 import { getErrorMessage } from '../services/error-message';
+
+type LineData = ChartData<'line', (number | null)[], string>;
+type RadarData = ChartData<'radar', number[], string>;
+
+const ONE_HOUR = 60 * 60 * 1000;
+const SPARKLINE_LENGTH = 30;
+const RADAR_PARAMETERS = ['cpu', 'ram', 'disk', 'ping'];
 
 @Component({
   selector: 'app-dashboard',
-  imports: [],
+  imports: [BaseChartDirective],
+  providers: [provideCharts(withDefaultRegisterables())],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
@@ -18,20 +29,40 @@ export class Dashboard implements OnInit, OnDestroy {
   cpuUsage = signal<number | null>(null);
   networkInUsage = signal<number | null>(null);
   networkOutUsage = signal<number | null>(null);
-  selectedCategory = signal<string>('computers');
+  selectedFilter = signal<string>('all');
+  searchText = signal<string>('');
   selectedDeviceId = signal<number | null>(null);
   devices = signal<DeviceDTO[]>([]);
   devicesError = signal<string>('');
   metricError = signal<string>('');
+  history = signal<MetricDTO[]>([]);
+  thresholds = signal<ThresholdDTO | null>(null);
+  cpuHistory = signal<Map<number, number[]>>(new Map());
   private metricsSubscription?: Subscription;
   private devicesSubscription?: Subscription;
   private deletedDevicesSubscription?: Subscription;
   private refreshSubscription?: Subscription;
 
+  private accentColor = this.cssColor('--accent');
+  private cpuColor = this.cssColor('--cpu-color');
+  private ramColor = this.cssColor('--ram-color');
+  private diskColor = this.cssColor('--disk-color');
+  private netInColor = this.cssColor('--net-in-color');
+  private netOutColor = this.cssColor('--net-out-color');
+  private pingColor = this.cssColor('--ping-color');
+  private warningColor = this.cssColor('--warning');
+  private offlineColor = this.cssColor('--offline');
+
+  bigChartOptions = this.lineOptions(100, '%', 7);
+  smallChartOptions = this.lineOptions(100, '%', 3);
+  networkChartOptions = this.lineOptions(10, '', 3);
+  pingChartOptions = this.lineOptions(10, '', 3);
+  radarChartOptions = this.radarOptions();
+
   visibleDevices = computed(() => {
     const result: DeviceDTO[] = [];
     for (const device of this.devices()) {
-      if (this.getCategory(device) === this.selectedCategory()) {
+      if (this.matchesFilter(device, this.selectedFilter()) && this.matchesSearch(device)) {
         result.push(device);
       }
     }
@@ -47,7 +78,85 @@ export class Dashboard implements OnInit, OnDestroy {
     return null;
   });
 
-  constructor(private metricService: MetricService, private websocketService: WebsocketService, private deviceService: DeviceService) { }
+  chartLabels = computed(() => {
+    const labels: string[] = [];
+    for (const metric of this.history()) {
+      labels.push(this.formatTime(metric.timestamp));
+    }
+    return labels;
+  });
+
+  cpuChartData = computed<LineData>(() => {
+    return this.makeLineData('CPU', 'cpu', this.cpuColor);
+  });
+
+  ramChartData = computed<LineData>(() => {
+    return this.makeLineData('RAM', 'ram', this.ramColor);
+  });
+
+  diskChartData = computed<LineData>(() => {
+    return this.makeLineData('Disk', 'disk', this.diskColor);
+  });
+
+  pingChartData = computed<LineData>(() => {
+    return this.makeLineData('Ping', 'ping', this.pingColor);
+  });
+
+  networkChartData = computed<LineData>(() => {
+    const inData = this.lineDataset('In', this.getHistoryValues('networkIn'), this.netInColor);
+    const outData = this.lineDataset('Out', this.getHistoryValues('networkOut'), this.netOutColor);
+    outData.borderDash = [6, 4];
+    return { labels: this.chartLabels(), datasets: [inData, outData] };
+  });
+
+  radarChartData = computed<RadarData>(() => {
+    const now: number[] = [];
+    const hourAgo: number[] = [];
+    const limit: number[] = [];
+    for (const parameter of RADAR_PARAMETERS) {
+      now.push(this.getLimitPercent(parameter, this.getCurrentValue(parameter)));
+      hourAgo.push(this.getLimitPercent(parameter, this.getOldestValue(parameter)));
+      limit.push(100);
+    }
+    return {
+      labels: ['CPU', 'RAM', 'Disk', 'Ping'],
+      datasets: [
+        {
+          label: 'Now',
+          data: now,
+          borderColor: this.accentColor,
+          backgroundColor: this.accentColor + '26',
+          pointBackgroundColor: this.accentColor,
+          borderWidth: 2,
+          pointRadius: 3,
+          fill: true
+        },
+        {
+          label: '1h ago',
+          data: hourAgo,
+          borderColor: this.offlineColor,
+          borderDash: [2, 3],
+          borderWidth: 1.5,
+          pointRadius: 0,
+          fill: false
+        },
+        {
+          label: 'Limit',
+          data: limit,
+          borderColor: this.warningColor,
+          borderDash: [10, 4],
+          borderWidth: 1.5,
+          pointRadius: 0,
+          fill: false
+        }
+      ]
+    };
+  });
+
+  constructor(private metricService: MetricService, private websocketService: WebsocketService, private deviceService: DeviceService,
+    private thresholdService: ThresholdService) {
+    this.setChartDefaults();
+  }
 
   ngOnInit(): void {
     this.websocketService.connect();
@@ -56,7 +165,7 @@ export class Dashboard implements OnInit, OnDestroy {
       next: (deviceList) => {
         this.devices.set(deviceList);
         this.devicesError.set('');
-        this.selectCategory('computers');
+        this.selectFirstVisible();
       },
       error: (err) => {
         this.devicesError.set(getErrorMessage(err));
@@ -64,8 +173,10 @@ export class Dashboard implements OnInit, OnDestroy {
     });
 
     this.metricsSubscription = this.websocketService.metrics$.subscribe((metric) => {
+      this.addSparklineValue(metric);
       if (metric.deviceId === this.selectedDeviceId()) {
         this.applyMetric(metric);
+        this.addToHistory(metric);
       }
     });
 
@@ -94,7 +205,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
   getStatusClass(status: string): string {
     if (status === 'ONLINE') {
-      return 'online';
+      return 'ok';
     }
     if (status === 'WARNING') {
       return 'warning';
@@ -105,11 +216,35 @@ export class Dashboard implements OnInit, OnDestroy {
     return 'offline';
   }
 
+  getStatusLabel(status: string): string {
+    if (status === 'ONLINE') {
+      return 'Healthy';
+    }
+    if (status === 'WARNING') {
+      return 'Warning';
+    }
+    if (status === 'CRITICAL') {
+      return 'Critical';
+    }
+    return 'Offline';
+  }
+
+  getDeviceIcon(device: DeviceDTO): string {
+    const category = this.getCategory(device);
+    if (category === 'servers') {
+      return 'bi-hdd-rack-fill';
+    }
+    if (category === 'routers') {
+      return 'bi-router-fill';
+    }
+    return 'bi-pc-display';
+  }
+
   getSourceLabel(device: DeviceDTO): string {
     if (device.simulated) {
       return 'Simulated';
     }
-    return 'Live agent';
+    return 'Agent';
   }
 
   getSourceClass(device: DeviceDTO): string {
@@ -119,15 +254,140 @@ export class Dashboard implements OnInit, OnDestroy {
     return 'agent';
   }
 
-  formatNetwork(value: number | null): string {
-    if (value === null) {
-      return '–';
+  countDevices(filter: string): number {
+    let count = 0;
+    for (const device of this.devices()) {
+      if (this.matchesFilter(device, filter)) {
+        count++;
+      }
     }
-    return value + ' Mbps';
+    return count;
   }
 
-  selectCategory(category: string): void {
-    this.selectedCategory.set(category);
+  selectFilter(filter: string): void {
+    this.selectedFilter.set(filter);
+    const selectedId = this.selectedDeviceId();
+    for (const device of this.visibleDevices()) {
+      if (device.id === selectedId) {
+        return;
+      }
+    }
+    this.selectFirstVisible();
+  }
+
+  selectDevice(deviceId: number): void {
+    this.selectedDeviceId.set(deviceId);
+    this.resetMetrics();
+    this.loadLatestMetric(deviceId);
+    this.loadHistory(deviceId);
+    this.loadThresholds(deviceId);
+  }
+
+  formatValue(parameter: string): string {
+    return this.formatAmount(parameter, this.getCurrentValue(parameter));
+  }
+
+  getChange(parameter: string): number | null {
+    const values = this.getHistoryValues(parameter);
+    let first: number | null = null;
+    let last: number | null = null;
+    for (const value of values) {
+      if (value !== null) {
+        if (first === null) {
+          first = value;
+        }
+        last = value;
+      }
+    }
+    if (values.length < 2 || first === null || last === null) {
+      return null;
+    }
+    return Math.round((last - first) * 10) / 10;
+  }
+
+  formatChange(parameter: string, unit: string): string {
+    const change = this.getChange(parameter);
+    if (change === null) {
+      return '';
+    }
+    let text = String(change);
+    if (change > 0) {
+      text = '+' + text;
+    }
+    return text + ' ' + unit;
+  }
+
+  getChangeClass(parameter: string): string {
+    const change = this.getChange(parameter);
+    if (change !== null && change > 0) {
+      return 'bad';
+    }
+    return 'good';
+  }
+
+  getChangeIcon(parameter: string): string {
+    const change = this.getChange(parameter);
+    if (change !== null && change > 0) {
+      return 'bi-arrow-up';
+    }
+    if (change !== null && change < 0) {
+      return 'bi-arrow-down';
+    }
+    return 'bi-dash';
+  }
+
+  getBarWidth(parameter: string): number {
+    const percent = this.getLimitPercent(parameter, this.getCurrentValue(parameter));
+    if (percent > 100) {
+      return 100;
+    }
+    return percent;
+  }
+
+  getSparklinePoints(deviceId: number): string {
+    const values = this.cpuHistory().get(deviceId);
+    if (values === undefined) {
+      return '';
+    }
+    let points = '';
+    for (let i = 0; i < values.length; i++) {
+      const x = 72 - (values.length - 1 - i) * 72 / (SPARKLINE_LENGTH - 1);
+      const y = 28 - values[i] * 26 / 100;
+      points = points + x + ',' + y + ' ';
+    }
+    return points;
+  }
+
+  getDeviceCpuText(deviceId: number): string {
+    const values = this.cpuHistory().get(deviceId);
+    if (values === undefined || values.length === 0) {
+      return '–';
+    }
+    return Math.round(values[values.length - 1]) + '%';
+  }
+
+  private matchesFilter(device: DeviceDTO, filter: string): boolean {
+    if (filter === 'all') {
+      return true;
+    }
+    if (this.getStatusClass(device.status) === filter) {
+      return true;
+    }
+    if (this.getCategory(device) === filter) {
+      return true;
+    }
+    return false;
+  }
+
+  private matchesSearch(device: DeviceDTO): boolean {
+    const text = this.searchText().trim().toLowerCase();
+    if (text === '') {
+      return true;
+    }
+    return device.name.toLowerCase().includes(text);
+  }
+
+  private selectFirstVisible(): void {
     const list = this.visibleDevices();
     if (list.length > 0) {
       this.selectDevice(list[0].id);
@@ -137,9 +397,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
   }
 
-  selectDevice(deviceId: number): void {
-    this.selectedDeviceId.set(deviceId);
-    this.resetMetrics();
+  private loadLatestMetric(deviceId: number): void {
     this.metricService.getLatestMetric(deviceId).subscribe({
       next: (metric) => {
         if (this.selectedDeviceId() === deviceId) {
@@ -158,6 +416,42 @@ export class Dashboard implements OnInit, OnDestroy {
     });
   }
 
+  private loadHistory(deviceId: number): void {
+    const startDate = new Date(Date.now() - ONE_HOUR).toISOString().substring(0, 19);
+    this.metricService.getMetricHistory(deviceId, startDate).subscribe({
+      next: (page) => {
+        if (this.selectedDeviceId() !== deviceId) {
+          return;
+        }
+        const list: MetricDTO[] = [];
+        for (let i = page.content.length - 1; i >= 0; i--) {
+          list.push(page.content[i]);
+        }
+        this.history.set(list);
+      },
+      error: (err) => {
+        if (this.selectedDeviceId() === deviceId) {
+          this.metricError.set(getErrorMessage(err));
+        }
+      }
+    });
+  }
+
+  private loadThresholds(deviceId: number): void {
+    this.thresholdService.getThresholds(deviceId).subscribe({
+      next: (thresholds) => {
+        if (this.selectedDeviceId() === deviceId) {
+          this.thresholds.set(thresholds);
+        }
+      },
+      error: (err) => {
+        if (this.selectedDeviceId() === deviceId) {
+          this.metricError.set(getErrorMessage(err));
+        }
+      }
+    });
+  }
+
   private resetMetrics(): void {
     this.diskUsage.set(null);
     this.ramUsage.set(null);
@@ -166,6 +460,8 @@ export class Dashboard implements OnInit, OnDestroy {
     this.networkInUsage.set(null);
     this.networkOutUsage.set(null);
     this.metricError.set('');
+    this.history.set([]);
+    this.thresholds.set(null);
   }
 
   private applyMetric(metric: MetricDTO): void {
@@ -176,6 +472,35 @@ export class Dashboard implements OnInit, OnDestroy {
     this.networkInUsage.set(metric.networkInMbps);
     this.networkOutUsage.set(metric.networkOutMbps);
     this.metricError.set('');
+  }
+
+  private addToHistory(metric: MetricDTO): void {
+    const oldest = Date.now() - ONE_HOUR;
+    const list: MetricDTO[] = [];
+    for (const item of this.history()) {
+      if (new Date(item.timestamp).getTime() >= oldest) {
+        list.push(item);
+      }
+    }
+    list.push(metric);
+    this.history.set(list);
+  }
+
+  private addSparklineValue(metric: MetricDTO): void {
+    const updated = new Map(this.cpuHistory());
+    const values: number[] = [];
+    const previous = updated.get(metric.deviceId);
+    if (previous !== undefined) {
+      for (const value of previous) {
+        values.push(value);
+      }
+    }
+    values.push(metric.cpu);
+    if (values.length > SPARKLINE_LENGTH) {
+      values.shift();
+    }
+    updated.set(metric.deviceId, values);
+    this.cpuHistory.set(updated);
   }
 
   private updateDevice(device: DeviceDTO): void {
@@ -205,7 +530,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
     this.devices.set(list);
     if (this.selectedDeviceId() === deviceId) {
-      this.selectCategory(this.selectedCategory());
+      this.selectFirstVisible();
     }
   }
 
@@ -225,18 +550,280 @@ export class Dashboard implements OnInit, OnDestroy {
   private checkSelection(): void {
     const selectedId = this.selectedDeviceId();
     if (selectedId === null) {
-      this.selectCategory(this.selectedCategory());
+      this.selectFirstVisible();
       return;
     }
-    let stillVisible = false;
-    for (const device of this.visibleDevices()) {
+    for (const device of this.devices()) {
       if (device.id === selectedId) {
-        stillVisible = true;
+        return;
       }
     }
-    if (!stillVisible) {
-      this.selectCategory(this.selectedCategory());
+    this.selectFirstVisible();
+  }
+
+  private getMetricValue(metric: MetricDTO, parameter: string): number | null {
+    if (parameter === 'cpu') {
+      return metric.cpu;
     }
+    if (parameter === 'ram') {
+      return metric.ram;
+    }
+    if (parameter === 'disk') {
+      return metric.disk;
+    }
+    if (parameter === 'ping') {
+      return metric.latencyMs;
+    }
+    if (parameter === 'networkIn') {
+      return metric.networkInMbps;
+    }
+    if (parameter === 'networkOut') {
+      return metric.networkOutMbps;
+    }
+    return null;
+  }
+
+  private getCurrentValue(parameter: string): number | null {
+    if (parameter === 'cpu') {
+      return this.cpuUsage();
+    }
+    if (parameter === 'ram') {
+      return this.ramUsage();
+    }
+    if (parameter === 'disk') {
+      return this.diskUsage();
+    }
+    if (parameter === 'ping') {
+      return this.latencyMs();
+    }
+    if (parameter === 'networkIn') {
+      return this.networkInUsage();
+    }
+    if (parameter === 'networkOut') {
+      return this.networkOutUsage();
+    }
+    return null;
+  }
+
+  private getHistoryValues(parameter: string): (number | null)[] {
+    const values: (number | null)[] = [];
+    for (const metric of this.history()) {
+      values.push(this.getMetricValue(metric, parameter));
+    }
+    return values;
+  }
+
+  private getOldestValue(parameter: string): number | null {
+    const list = this.history();
+    if (list.length === 0) {
+      return null;
+    }
+    return this.getMetricValue(list[0], parameter);
+  }
+
+  private getLimit(parameter: string): number | null {
+    const thresholds = this.thresholds();
+    if (thresholds === null) {
+      return null;
+    }
+    if (parameter === 'cpu') {
+      return thresholds.cpuWarning;
+    }
+    if (parameter === 'ram') {
+      return thresholds.ramWarning;
+    }
+    if (parameter === 'disk') {
+      return thresholds.diskWarning;
+    }
+    if (parameter === 'ping') {
+      return thresholds.latencyWarningMs;
+    }
+    return null;
+  }
+
+  private getLimitPercent(parameter: string, value: number | null): number {
+    const limit = this.getLimit(parameter);
+    if (value === null || limit === null || limit === 0) {
+      return 0;
+    }
+    let percent = value / limit * 100;
+    if (percent > 110) {
+      percent = 110;
+    }
+    return Math.round(percent);
+  }
+
+  private getRadarLabel(index: number): string {
+    const parameter = RADAR_PARAMETERS[index];
+    let text = this.formatValue(parameter);
+    const limit = this.getLimit(parameter);
+    if (limit !== null) {
+      text = text + ' / ' + this.formatAmount(parameter, limit);
+    }
+    return text;
+  }
+
+  private formatAmount(parameter: string, value: number | null): string {
+    if (value === null) {
+      return '–';
+    }
+    if (parameter === 'ping') {
+      return Math.round(value) + ' ms';
+    }
+    if (parameter === 'networkIn' || parameter === 'networkOut') {
+      return Math.round(value * 10) / 10 + ' Mbps';
+    }
+    return Math.round(value) + ' %';
+  }
+
+  private formatTime(timestamp: string): string {
+    return new Date(timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  private makeLineData(label: string, parameter: string, color: string): LineData {
+    const values = this.getHistoryValues(parameter);
+    const datasets: ChartDataset<'line', (number | null)[]>[] = [this.lineDataset(label, values, color)];
+    const limit = this.getLimit(parameter);
+    if (limit !== null && parameter !== 'ping') {
+      datasets.push(this.limitDataset(limit, values.length));
+    }
+    return { labels: this.chartLabels(), datasets: datasets };
+  }
+
+  private lineDataset(label: string, data: (number | null)[], color: string): ChartDataset<'line', (number | null)[]> {
+    return {
+      label: label,
+      data: data,
+      borderColor: color,
+      backgroundColor: color + '26',
+      fill: true,
+      borderWidth: 2,
+      pointRadius: 0,
+      tension: 0.2
+    };
+  }
+
+  private limitDataset(value: number, count: number): ChartDataset<'line', (number | null)[]> {
+    const data: number[] = [];
+    for (let i = 0; i < count; i++) {
+      data.push(value);
+    }
+    return {
+      label: 'Limit',
+      data: data,
+      borderColor: this.warningColor,
+      borderWidth: 1.5,
+      borderDash: [5, 5],
+      pointRadius: 0,
+      pointHoverRadius: 0,
+      fill: false
+    };
+  }
+
+  private lineOptions(suggestedMax: number, unit: string, timeLabels: number): ChartConfiguration<'line'>['options'] {
+    return {
+      maintainAspectRatio: false,
+      interaction: {
+        mode: 'index',
+        intersect: false
+      },
+      plugins: {
+        legend: {
+          display: false
+        },
+        tooltip: {
+          backgroundColor: this.cssColor('--surface'),
+          titleColor: this.cssColor('--text'),
+          bodyColor: this.cssColor('--text'),
+          borderColor: this.cssColor('--border'),
+          borderWidth: 1,
+          filter: (item) => {
+            return item.dataset.label !== 'Limit';
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: {
+            display: false
+          },
+          ticks: {
+            maxRotation: 0,
+            autoSkip: true,
+            maxTicksLimit: timeLabels
+          }
+        },
+        y: {
+          min: 0,
+          suggestedMax: suggestedMax,
+          border: {
+            display: false
+          },
+          grid: {
+            color: this.cssColor('--border-light')
+          },
+          ticks: {
+            maxTicksLimit: 6,
+            callback: (value) => {
+              return value + unit;
+            }
+          }
+        }
+      }
+    };
+  }
+
+  private radarOptions(): ChartConfiguration<'radar'>['options'] {
+    return {
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: false
+        },
+        tooltip: {
+          backgroundColor: this.cssColor('--surface'),
+          titleColor: this.cssColor('--text'),
+          bodyColor: this.cssColor('--text'),
+          borderColor: this.cssColor('--border'),
+          borderWidth: 1
+        }
+      },
+      scales: {
+        r: {
+          min: 0,
+          max: 110,
+          ticks: {
+            display: false,
+            stepSize: 25
+          },
+          grid: {
+            color: this.cssColor('--border')
+          },
+          angleLines: {
+            color: this.cssColor('--border')
+          },
+          pointLabels: {
+            color: this.cssColor('--text'),
+            font: {
+              size: 12,
+              weight: 'bold'
+            },
+            callback: (label, index) => {
+              return [label, this.getRadarLabel(index)];
+            }
+          }
+        }
+      }
+    };
+  }
+
+  private setChartDefaults(): void {
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    Chart.defaults.color = this.cssColor('--text-muted');
+  }
+
+  private cssColor(name: string): string {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
   ngOnDestroy(): void {

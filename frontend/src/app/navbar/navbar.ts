@@ -24,6 +24,16 @@ export class Navbar implements OnInit {
     return this.role() === 'ADMIN';
   }
 
+  getRoleLabel(): string {
+    if (this.role() === 'ADMIN') {
+      return 'Administrator';
+    }
+    if (this.role() === 'VIEWER') {
+      return 'Viewer';
+    }
+    return '';
+  }
+
   logout(): void {
     this.authService.logoutOnServer().subscribe({
       next: () => {
