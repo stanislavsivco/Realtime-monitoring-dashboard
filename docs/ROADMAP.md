@@ -225,11 +225,19 @@
   - The Docker image runs the backend as the non-root user app
   - test-results/ in the repository root is ignored, the committed .last-run.json is removed
   - Tests: cookie and CSRF on login, register and logout, Bearer rejected for REST and WebSocket, rate limit refunds, alerts list with open-in-view off (fails with LazyInitializationException without the fix), security matrix and revocation tests on the cookie
+- Flyway migrations instead of ddl-auto update (branch 105_feature/flyway-migrations):
+  - backend/src/main/resources/db/migration: V1__baseline_schema.sql (the whole current schema) and V2__case_insensitive_unique_username.sql (unique index on lower(username))
+  - V1 is idempotent: CREATE TABLE IF NOT EXISTS, ADD COLUMN IF NOT EXISTS for the columns added over time, unique constraints and foreign keys only where they are missing (pg_temp.ensure_unique, pg_temp.ensure_foreign_key). It runs on an empty database and completes an old one, for example Neon, where the services were suspended before tasks 94 and 95 and the device_details tables and token columns are probably missing
+  - spring.flyway.baseline-on-migrate true with baseline-version 0: a non-empty database without flyway_schema_history gets the baseline 0 and then runs V1 and V2, an empty database runs V1 and V2 directly
+  - Duplicates stop the migration with a clear message (for example devices.name, or usernames that differ only in case) and the whole migration is rolled back, the data stays untouched
+  - spring.jpa.hibernate.ddl-auto validate: Hibernate only checks that the entities match the database
+  - The schema from V1 was compared with pg_dump against the schema Hibernate creates from the entities: identical except the readable foreign key names and the new lower(username) index
+  - Tests: LegacySchemaMigrationIntegrationTest (old database gets unique constraints, missing tables, foreign keys and history 0, 1, 2), DuplicateDeviceNamesSchemaIntegrationTest (Flyway API: duplicates fail with a message and roll back, a second run changes nothing, an empty database has no baseline), PostgresQueryIntegrationTest rejects usernames that differ only in case
+  - Before the first deploy Stano checks Neon for duplicates and creates a Neon branch as a backup
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
 - Frontend (Peter): "Reset token" button for agent devices in the admin device list (POST /api/devices/{id}/reset-token)
-- Unique index on devices.device_token_hash in the first Flyway migration (ddl-auto may skip it on the existing Neon table, the lookup then scans the small devices table)
 - Frontend (Peter): show the device details on the device detail page (GET /api/devices/{id}/details, uptime from bootTime, 404 means "no details yet")
 - More device data, OS specific: CPU temperature (Linux only), battery, CPU model and serial number (WMI on Windows, /sys/class/dmi on Linux), per-core CPU and swap as new metrics
 - Render: check that AUTH_COOKIE_SAME_SITE=None is set on the backend (the services were suspended when PR 79 was merged), because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
@@ -246,7 +254,7 @@
 - Predictive trend engine
 - Simulation mode: smooth random-walk metrics with scripted incidents, "Simulated" badge in the UI
 - Deployment (Render, later Oracle Cloud or Azure) with environment variables
-- Database migrations (Flyway) instead of ddl-auto update, including a unique index on lower(username) and unique devices.name (ddl-auto does not add unique constraints to tables that already exist, verified in LegacySchemaMigrationIntegrationTest, so check pg_constraint on Neon and clean duplicate names before the migration)
+- Neon (Stano): run the check queries for duplicate usernames and device names, create a Neon branch as a backup, then deploy the Flyway version
 
 ## Ideas
 - (add new ideas here)
