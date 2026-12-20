@@ -225,6 +225,11 @@
   - The Docker image runs the backend as the non-root user app
   - test-results/ in the repository root is ignored, the committed .last-run.json is removed
   - Tests: cookie and CSRF on login, register and logout, Bearer rejected for REST and WebSocket, rate limit refunds, alerts list with open-in-view off (fails with LazyInitializationException without the fix), security matrix and revocation tests on the cookie
+- Realistic simulated metrics (branch 104_feature/realistic-metric-simulator, requested by Peter for the redesigned charts):
+  - MetricSimulator remembers the last values of every simulated device. The first value is random in the old range, every next one is the previous value plus a small random step, cut to the old range: CPU ±5 (10–95), RAM ±2 (20–95), disk ±0.1 (10–95), ping ±10 (5–150 ms), network ±30 (0–500 Mbps)
+  - With a 2 % chance per measurement a device gets a spike: CPU or RAM jumps to 80–95 % for 3 measurements (30 s) and then returns to its normal line, so the dashboard shows WARNING and CRITICAL states and alerts
+  - The 10 second interval, the ranges and the agent devices are unchanged. State of devices that are no longer simulated is dropped
+  - Tests: steps and ranges over 500 measurements, separate history per device, spike length and its end (two random sources, the spike one is scripted in the test), spike frequency over 5 000 measurements
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
@@ -244,7 +249,7 @@
 - Pipeline: branch policies on main
 - Frontend: role-aware UI, threshold management, analytics
 - Predictive trend engine
-- Simulation mode: smooth random-walk metrics with scripted incidents, "Simulated" badge in the UI
+- Simulation mode: scripted incidents (a device going OFFLINE), "Simulated" badge in the UI
 - Deployment (Render, later Oracle Cloud or Azure) with environment variables
 - Database migrations (Flyway) instead of ddl-auto update, including a unique index on lower(username) and unique devices.name (ddl-auto does not add unique constraints to tables that already exist, verified in LegacySchemaMigrationIntegrationTest, so check pg_constraint on Neon and clean duplicate names before the migration)
 
