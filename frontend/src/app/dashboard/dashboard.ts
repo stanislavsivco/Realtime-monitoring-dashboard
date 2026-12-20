@@ -10,6 +10,8 @@ import { getErrorMessage } from '../services/error-message';
 
 type LineData = ChartData<'line', (number | null)[], string>;
 type RadarData = ChartData<'radar', number[], string>;
+type LineDataset = ChartDataset<'line', (number | null)[]>;
+type RadarDataset = ChartDataset<'radar', number[]>;
 
 const ONE_HOUR = 60 * 60 * 1000;
 const SPARKLINE_LENGTH = 30;
@@ -53,6 +55,47 @@ export class Dashboard implements OnInit, OnDestroy {
   private warningColor = this.cssColor('--warning');
   private offlineColor = this.cssColor('--offline');
 
+  private cpuDataset = this.lineDataset('CPU', this.cpuColor);
+  private ramDataset = this.lineDataset('RAM', this.ramColor);
+  private diskDataset = this.lineDataset('Disk', this.diskColor);
+  private pingDataset = this.lineDataset('Ping', this.pingColor);
+  private networkInDataset = this.lineDataset('In', this.netInColor);
+  private networkOutDataset = this.lineDataset('Out', this.netOutColor);
+  private cpuLimitDataset = this.limitDataset();
+  private ramLimitDataset = this.limitDataset();
+  private diskLimitDataset = this.limitDataset();
+
+  private radarNowDataset: RadarDataset = {
+    label: 'Now',
+    data: [],
+    borderColor: this.accentColor,
+    backgroundColor: this.accentColor + '26',
+    pointBackgroundColor: this.accentColor,
+    borderWidth: 2,
+    pointRadius: 3,
+    fill: true
+  };
+
+  private radarHourAgoDataset: RadarDataset = {
+    label: '1h ago',
+    data: [],
+    borderColor: this.offlineColor,
+    borderDash: [2, 3],
+    borderWidth: 1.5,
+    pointRadius: 0,
+    fill: false
+  };
+
+  private radarLimitDataset: RadarDataset = {
+    label: 'Limit',
+    data: [],
+    borderColor: this.warningColor,
+    borderDash: [10, 4],
+    borderWidth: 1.5,
+    pointRadius: 0,
+    fill: false
+  };
+
   bigChartOptions = this.lineOptions(100, '%', 7);
   smallChartOptions = this.lineOptions(100, '%', 3);
   networkChartOptions = this.lineOptions(10, '', 3);
@@ -87,26 +130,25 @@ export class Dashboard implements OnInit, OnDestroy {
   });
 
   cpuChartData = computed<LineData>(() => {
-    return this.makeLineData('CPU', 'cpu', this.cpuColor);
+    return this.makeLineData('cpu', this.cpuDataset, this.cpuLimitDataset);
   });
 
   ramChartData = computed<LineData>(() => {
-    return this.makeLineData('RAM', 'ram', this.ramColor);
+    return this.makeLineData('ram', this.ramDataset, this.ramLimitDataset);
   });
 
   diskChartData = computed<LineData>(() => {
-    return this.makeLineData('Disk', 'disk', this.diskColor);
+    return this.makeLineData('disk', this.diskDataset, this.diskLimitDataset);
   });
 
   pingChartData = computed<LineData>(() => {
-    return this.makeLineData('Ping', 'ping', this.pingColor);
+    return this.makeLineData('ping', this.pingDataset, null);
   });
 
   networkChartData = computed<LineData>(() => {
-    const inData = this.lineDataset('In', this.getHistoryValues('networkIn'), this.netInColor);
-    const outData = this.lineDataset('Out', this.getHistoryValues('networkOut'), this.netOutColor);
-    outData.borderDash = [6, 4];
-    return { labels: this.chartLabels(), datasets: [inData, outData] };
+    this.networkInDataset.data = this.getHistoryValues('networkIn');
+    this.networkOutDataset.data = this.getHistoryValues('networkOut');
+    return { labels: this.chartLabels(), datasets: [this.networkInDataset, this.networkOutDataset] };
   });
 
   radarChartData = computed<RadarData>(() => {
@@ -118,44 +160,19 @@ export class Dashboard implements OnInit, OnDestroy {
       hourAgo.push(this.getLimitPercent(parameter, this.getOldestValue(parameter)));
       limit.push(100);
     }
+    this.radarNowDataset.data = now;
+    this.radarHourAgoDataset.data = hourAgo;
+    this.radarLimitDataset.data = limit;
     return {
       labels: ['CPU', 'RAM', 'Disk', 'Ping'],
-      datasets: [
-        {
-          label: 'Now',
-          data: now,
-          borderColor: this.accentColor,
-          backgroundColor: this.accentColor + '26',
-          pointBackgroundColor: this.accentColor,
-          borderWidth: 2,
-          pointRadius: 3,
-          fill: true
-        },
-        {
-          label: '1h ago',
-          data: hourAgo,
-          borderColor: this.offlineColor,
-          borderDash: [2, 3],
-          borderWidth: 1.5,
-          pointRadius: 0,
-          fill: false
-        },
-        {
-          label: 'Limit',
-          data: limit,
-          borderColor: this.warningColor,
-          borderDash: [10, 4],
-          borderWidth: 1.5,
-          pointRadius: 0,
-          fill: false
-        }
-      ]
+      datasets: [this.radarNowDataset, this.radarHourAgoDataset, this.radarLimitDataset]
     };
   });
 
   constructor(private metricService: MetricService, private websocketService: WebsocketService, private deviceService: DeviceService,
     private thresholdService: ThresholdService) {
     this.setChartDefaults();
+    this.networkOutDataset.borderDash = [6, 4];
   }
 
   ngOnInit(): void {
@@ -680,20 +697,26 @@ export class Dashboard implements OnInit, OnDestroy {
     return new Date(timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   }
 
-  private makeLineData(label: string, parameter: string, color: string): LineData {
+  private makeLineData(parameter: string, dataset: LineDataset, limitDataset: LineDataset | null): LineData {
     const values = this.getHistoryValues(parameter);
-    const datasets: ChartDataset<'line', (number | null)[]>[] = [this.lineDataset(label, values, color)];
+    dataset.data = values;
+    const datasets: LineDataset[] = [dataset];
     const limit = this.getLimit(parameter);
-    if (limit !== null && parameter !== 'ping') {
-      datasets.push(this.limitDataset(limit, values.length));
+    if (limit !== null && limitDataset !== null) {
+      const limitValues: number[] = [];
+      for (let i = 0; i < values.length; i++) {
+        limitValues.push(limit);
+      }
+      limitDataset.data = limitValues;
+      datasets.push(limitDataset);
     }
     return { labels: this.chartLabels(), datasets: datasets };
   }
 
-  private lineDataset(label: string, data: (number | null)[], color: string): ChartDataset<'line', (number | null)[]> {
+  private lineDataset(label: string, color: string): LineDataset {
     return {
       label: label,
-      data: data,
+      data: [],
       borderColor: color,
       backgroundColor: color + '26',
       fill: true,
@@ -703,14 +726,10 @@ export class Dashboard implements OnInit, OnDestroy {
     };
   }
 
-  private limitDataset(value: number, count: number): ChartDataset<'line', (number | null)[]> {
-    const data: number[] = [];
-    for (let i = 0; i < count; i++) {
-      data.push(value);
-    }
+  private limitDataset(): LineDataset {
     return {
       label: 'Limit',
-      data: data,
+      data: [],
       borderColor: this.warningColor,
       borderWidth: 1.5,
       borderDash: [5, 5],
@@ -723,6 +742,7 @@ export class Dashboard implements OnInit, OnDestroy {
   private lineOptions(suggestedMax: number, unit: string, timeLabels: number): ChartConfiguration<'line'>['options'] {
     return {
       maintainAspectRatio: false,
+      animation: false,
       interaction: {
         mode: 'index',
         intersect: false
