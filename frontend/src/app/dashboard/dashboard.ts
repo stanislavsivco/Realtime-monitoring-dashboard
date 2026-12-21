@@ -16,6 +16,8 @@ type RadarDataset = ChartDataset<'radar', number[]>;
 const ONE_HOUR = 60 * 60 * 1000;
 const SPARKLINE_LENGTH = 30;
 const RADAR_PARAMETERS = ['cpu', 'ram', 'disk', 'ping'];
+const NUMBER_ANIMATION_MS = 600;
+const SHOWN_PARAMETERS = ['cpu', 'ram', 'disk', 'ping', 'networkIn', 'networkOut'];
 
 @Component({
   selector: 'app-dashboard',
@@ -31,12 +33,14 @@ export class Dashboard implements OnInit, OnDestroy {
   cpuUsage = signal<number | null>(null);
   networkInUsage = signal<number | null>(null);
   networkOutUsage = signal<number | null>(null);
+  shownValues = signal<Map<string, number | null>>(new Map());
   selectedFilter = signal<string>('all');
   searchText = signal<string>('');
   selectedDeviceId = signal<number | null>(null);
   devices = signal<DeviceDTO[]>([]);
   devicesError = signal<string>('');
   metricError = signal<string>('');
+  isLoading = signal<boolean>(true);
   history = signal<MetricDTO[]>([]);
   thresholds = signal<ThresholdDTO | null>(null);
   cpuHistory = signal<Map<number, number[]>>(new Map());
@@ -44,6 +48,10 @@ export class Dashboard implements OnInit, OnDestroy {
   private devicesSubscription?: Subscription;
   private deletedDevicesSubscription?: Subscription;
   private refreshSubscription?: Subscription;
+  private animationFrameId: number | null = null;
+  private animationStart = 0;
+  private animationFrom = new Map<string, number | null>();
+  private animationTo = new Map<string, number | null>();
 
   private accentColor = this.cssColor('--accent');
   private cpuColor = this.cssColor('--cpu-color');
@@ -183,9 +191,13 @@ export class Dashboard implements OnInit, OnDestroy {
         this.devices.set(deviceList);
         this.devicesError.set('');
         this.selectFirstVisible();
+        if (this.selectedDeviceId() === null) {
+          this.isLoading.set(false);
+        }
       },
       error: (err) => {
         this.devicesError.set(getErrorMessage(err));
+        this.isLoading.set(false);
       }
     });
 
@@ -293,6 +305,9 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   selectDevice(deviceId: number): void {
+    if (this.selectedDeviceId() === deviceId && this.metricError() === '') {
+      return;
+    }
     this.selectedDeviceId.set(deviceId);
     this.resetMetrics();
     this.loadLatestMetric(deviceId);
@@ -302,6 +317,10 @@ export class Dashboard implements OnInit, OnDestroy {
 
   formatValue(parameter: string): string {
     return this.formatAmount(parameter, this.getCurrentValue(parameter));
+  }
+
+  formatShownValue(parameter: string): string {
+    return this.formatAmount(parameter, this.getMapValue(this.shownValues(), parameter));
   }
 
   getChange(parameter: string): number | null {
@@ -445,10 +464,12 @@ export class Dashboard implements OnInit, OnDestroy {
           list.push(page.content[i]);
         }
         this.history.set(list);
+        this.isLoading.set(false);
       },
       error: (err) => {
         if (this.selectedDeviceId() === deviceId) {
           this.metricError.set(getErrorMessage(err));
+          this.isLoading.set(false);
         }
       }
     });
@@ -479,6 +500,7 @@ export class Dashboard implements OnInit, OnDestroy {
     this.metricError.set('');
     this.history.set([]);
     this.thresholds.set(null);
+    this.showValues(false);
   }
 
   private applyMetric(metric: MetricDTO): void {
@@ -489,6 +511,72 @@ export class Dashboard implements OnInit, OnDestroy {
     this.networkInUsage.set(metric.networkInMbps);
     this.networkOutUsage.set(metric.networkOutMbps);
     this.metricError.set('');
+    this.showValues(true);
+  }
+
+
+  private showValues(animate: boolean): void {
+    this.stopNumberAnimation();
+    const target = new Map<string, number | null>();
+    for (const parameter of SHOWN_PARAMETERS) {
+      target.set(parameter, this.getCurrentValue(parameter));
+    }
+    if (!animate || this.prefersReducedMotion()) {
+      this.shownValues.set(target);
+      return;
+    }
+    this.animationFrom = this.shownValues();
+    this.animationTo = target;
+    this.animationStart = performance.now();
+    this.animateNumbers();
+  }
+
+  private animateNumbers(): void {
+    let progress = (performance.now() - this.animationStart) / NUMBER_ANIMATION_MS;
+    if (progress > 1) {
+      progress = 1;
+    }
+    const eased = 1 - (1 - progress) * (1 - progress);
+    const shown = new Map<string, number | null>();
+    for (const parameter of SHOWN_PARAMETERS) {
+      const from = this.getMapValue(this.animationFrom, parameter);
+      const to = this.getMapValue(this.animationTo, parameter);
+      if (from === null || to === null) {
+        shown.set(parameter, to);
+      } else {
+        shown.set(parameter, from + (to - from) * eased);
+      }
+    }
+    this.shownValues.set(shown);
+    if (progress < 1) {
+      this.animationFrameId = requestAnimationFrame(() => {
+        this.animateNumbers();
+      });
+    } else {
+      this.animationFrameId = null;
+    }
+  }
+
+  private stopNumberAnimation(): void {
+    if (this.animationFrameId !== null) {
+      cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+  }
+
+  private prefersReducedMotion(): boolean {
+    if (typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  private getMapValue(map: Map<string, number | null>, parameter: string): number | null {
+    const value = map.get(parameter);
+    if (value === undefined) {
+      return null;
+    }
+    return value;
   }
 
   private addToHistory(metric: MetricDTO): void {
@@ -840,6 +928,9 @@ export class Dashboard implements OnInit, OnDestroy {
   private setChartDefaults(): void {
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
     Chart.defaults.color = this.cssColor('--text-muted');
+    if (this.prefersReducedMotion()) {
+      Chart.defaults.animation = false;
+    }
   }
 
   private cssColor(name: string): string {
@@ -847,6 +938,7 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopNumberAnimation();
     this.metricsSubscription?.unsubscribe();
     this.devicesSubscription?.unsubscribe();
     this.deletedDevicesSubscription?.unsubscribe();
