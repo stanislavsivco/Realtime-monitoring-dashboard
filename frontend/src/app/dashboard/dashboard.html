@@ -1,5 +1,6 @@
 <section class="filters" aria-label="Device filters">
-    <button type="button" (click)="selectFilter('all')" [class.active]="selectedFilter() === 'all'" [attr.aria-pressed]="selectedFilter() === 'all'">
+    <button type="button" (click)="selectFilter('all')" [class.active]="selectedFilter() === 'all'"
+        [attr.aria-pressed]="selectedFilter() === 'all'">
         <i class="bi bi-hdd-stack filter-icon" aria-hidden="true"></i>
         <div>
             <div class="nav-number">{{ countDevices('all') }}</div>
@@ -7,7 +8,8 @@
         </div>
     </button>
 
-    <button type="button" (click)="selectFilter('ok')" [class.active]="selectedFilter() === 'ok'" [attr.aria-pressed]="selectedFilter() === 'ok'">
+    <button type="button" (click)="selectFilter('ok')" [class.active]="selectedFilter() === 'ok'"
+        [attr.aria-pressed]="selectedFilter() === 'ok'">
         <span class="dot ok" aria-hidden="true"></span>
         <div>
             <div class="nav-number">{{ countDevices('ok') }}</div>
@@ -15,7 +17,8 @@
         </div>
     </button>
 
-    <button type="button" (click)="selectFilter('warning')" [class.active]="selectedFilter() === 'warning'" [attr.aria-pressed]="selectedFilter() === 'warning'">
+    <button type="button" (click)="selectFilter('warning')" [class.active]="selectedFilter() === 'warning'"
+        [attr.aria-pressed]="selectedFilter() === 'warning'">
         <span class="dot warning" aria-hidden="true"></span>
         <div>
             <div class="nav-number">{{ countDevices('warning') }}</div>
@@ -23,7 +26,8 @@
         </div>
     </button>
 
-    <button type="button" (click)="selectFilter('critical')" [class.active]="selectedFilter() === 'critical'" [attr.aria-pressed]="selectedFilter() === 'critical'">
+    <button type="button" (click)="selectFilter('critical')" [class.active]="selectedFilter() === 'critical'"
+        [attr.aria-pressed]="selectedFilter() === 'critical'">
         <span class="dot critical" aria-hidden="true"></span>
         <div>
             <div class="nav-number">{{ countDevices('critical') }}</div>
@@ -31,7 +35,8 @@
         </div>
     </button>
 
-    <button type="button" (click)="selectFilter('offline')" [class.active]="selectedFilter() === 'offline'" [attr.aria-pressed]="selectedFilter() === 'offline'">
+    <button type="button" (click)="selectFilter('offline')" [class.active]="selectedFilter() === 'offline'"
+        [attr.aria-pressed]="selectedFilter() === 'offline'">
         <span class="dot offline" aria-hidden="true"></span>
         <div>
             <div class="nav-number">{{ countDevices('offline') }}</div>
@@ -39,7 +44,8 @@
         </div>
     </button>
 
-    <button type="button" (click)="selectFilter('computers')" [class.active]="selectedFilter() === 'computers'" [attr.aria-pressed]="selectedFilter() === 'computers'">
+    <button type="button" (click)="selectFilter('computers')" [class.active]="selectedFilter() === 'computers'"
+        [attr.aria-pressed]="selectedFilter() === 'computers'">
         <i class="bi bi-pc-display filter-icon" aria-hidden="true"></i>
         <div>
             <div class="nav-number">{{ countDevices('computers') }}</div>
@@ -47,7 +53,8 @@
         </div>
     </button>
 
-    <button type="button" (click)="selectFilter('servers')" [class.active]="selectedFilter() === 'servers'" [attr.aria-pressed]="selectedFilter() === 'servers'">
+    <button type="button" (click)="selectFilter('servers')" [class.active]="selectedFilter() === 'servers'"
+        [attr.aria-pressed]="selectedFilter() === 'servers'">
         <i class="bi bi-hdd-rack filter-icon" aria-hidden="true"></i>
         <div>
             <div class="nav-number">{{ countDevices('servers') }}</div>
@@ -55,7 +62,8 @@
         </div>
     </button>
 
-    <button type="button" (click)="selectFilter('routers')" [class.active]="selectedFilter() === 'routers'" [attr.aria-pressed]="selectedFilter() === 'routers'">
+    <button type="button" (click)="selectFilter('routers')" [class.active]="selectedFilter() === 'routers'"
+        [attr.aria-pressed]="selectedFilter() === 'routers'">
         <i class="bi bi-router filter-icon" aria-hidden="true"></i>
         <div>
             <div class="nav-number">{{ countDevices('routers') }}</div>
@@ -74,23 +82,37 @@
         <div class="search-box">
             <i class="bi bi-search search-icon" aria-hidden="true"></i>
             <label class="sr-only" for="deviceSearch">Search device</label>
-            <input #searchInput type="text" placeholder="Search device..." id="deviceSearch" (input)="searchText.set(searchInput.value)">
+            <input #searchInput type="text" placeholder="Search device..." id="deviceSearch"
+                (input)="searchText.set(searchInput.value)">
         </div>
 
         @if (devicesError() !== '') {
         <div class="dashboard-error">{{ devicesError() }}</div>
         }
 
+        @if (isLoading()) {
+        <p class="sr-only">Loading devices...</p>
+        <ul class="devices" aria-hidden="true">
+            <li class="skeleton skeleton-row"></li>
+            <li class="skeleton skeleton-row"></li>
+            <li class="skeleton skeleton-row"></li>
+            <li class="skeleton skeleton-row"></li>
+            <li class="skeleton skeleton-row"></li>
+        </ul>
+        } @else {
+
         <ul class="devices">
             @for (device of visibleDevices(); track device.id) {
             <li>
-                <button class="device" type="button" (click)="selectDevice(device.id)" [class.active]="device.id === selectedDeviceId()">
+                <button class="device" type="button" (click)="selectDevice(device.id)"
+                    [class.active]="device.id === selectedDeviceId()">
                     <span class="dot {{ getStatusClass(device.status) }}" aria-hidden="true"></span>
                     <span class="detail">
                         <span class="name">{{ device.name }}</span>
                         <span class="type">{{ device.type }}</span>
                     </span>
-                    <svg class="sparkline {{ getStatusClass(device.status) }}" width="72" height="30" viewBox="0 0 72 30" aria-hidden="true">
+                    <svg class="sparkline {{ getStatusClass(device.status) }}" width="72" height="30"
+                        viewBox="0 0 72 30" aria-hidden="true">
                         <polyline [attr.points]="getSparklinePoints(device.id)"></polyline>
                     </svg>
                     <span class="device-value">{{ getDeviceCpuText(device.id) }}</span>
@@ -103,16 +125,32 @@
         @if (visibleDevices().length === 0 && devicesError() === '') {
         <div class="devices-empty">No devices match this filter</div>
         }
+        }
     </aside>
 
     <main id="main-content">
-        @if (selectedDevice(); as device) {
+        @if (isLoading()) {
+        <div class="skeleton skeleton-header" aria-hidden="true"></div>
+        <div class="skeleton-graphs" aria-hidden="true">
+            <div class="skeleton skeleton-big"></div>
+            <div class="skeleton skeleton-big"></div>
+        </div>
+        <div class="skeleton-graphs" aria-hidden="true">
+            <div class="skeleton skeleton-small"></div>
+            <div class="skeleton skeleton-small"></div>
+            <div class="skeleton skeleton-small"></div>
+            <div class="skeleton skeleton-small"></div>
+            <div class="skeleton skeleton-small"></div>
+        </div>
+        } @else if (selectedDevice(); as device) {
         <div class="main-header card">
             <i class="bi {{ getDeviceIcon(device) }} device-icon" aria-hidden="true"></i>
             <div>
                 <div class="main-title">
                     <h2 class="detail-name">{{ device.name }}</h2>
-                    <div class="status {{ getStatusClass(device.status) }}"><span class="dot {{ getStatusClass(device.status) }}" aria-hidden="true"></span> {{ getStatusLabel(device.status) }}</div>
+                    <div class="status {{ getStatusClass(device.status) }}"><span
+                            class="dot {{ getStatusClass(device.status) }}" aria-hidden="true"></span> {{
+                        getStatusLabel(device.status) }}</div>
                     <span class="source-badge {{ getSourceClass(device) }}">{{ getSourceLabel(device) }}</span>
                 </div>
                 <div class="location detail-sub">Location: {{ device.location }}</div>
@@ -120,9 +158,12 @@
 
             <div class="range-buttons">
                 <button class="range-btn active" type="button">1H</button>
-                <button class="range-btn" type="button" disabled><i class="bi bi-lock-fill" aria-hidden="true"></i> 6H</button>
-                <button class="range-btn" type="button" disabled><i class="bi bi-lock-fill" aria-hidden="true"></i> 24H</button>
-                <button class="range-btn" type="button" disabled><i class="bi bi-lock-fill" aria-hidden="true"></i> 7D</button>
+                <button class="range-btn" type="button" disabled><i class="bi bi-lock-fill" aria-hidden="true"></i>
+                    6H</button>
+                <button class="range-btn" type="button" disabled><i class="bi bi-lock-fill" aria-hidden="true"></i>
+                    24H</button>
+                <button class="range-btn" type="button" disabled><i class="bi bi-lock-fill" aria-hidden="true"></i>
+                    7D</button>
             </div>
         </div>
 
@@ -134,7 +175,7 @@
             <div class="main-graph card">
                 <div class="card-header">
                     <h3>CPU Usage (%)</h3>
-                    <span class="value-badge">{{ formatValue('cpu') }}</span>
+                    <span class="value-badge">{{ formatShownValue('cpu') }}</span>
                 </div>
                 <div class="big-chart">
                     <canvas baseChart type="line" [data]="cpuChartData()" [options]="bigChartOptions"></canvas>
@@ -149,7 +190,8 @@
                 <div class="stats">
                     <div class="radar-box">
                         <div class="radar-chart">
-                            <canvas baseChart type="radar" [data]="radarChartData()" [options]="radarChartOptions"></canvas>
+                            <canvas baseChart type="radar" [data]="radarChartData()"
+                                [options]="radarChartOptions"></canvas>
                         </div>
                         <div class="legend">
                             <span><span class="legend-line now"></span> Now</span>
@@ -161,23 +203,31 @@
                     <div class="bars">
                         <div class="bar-row">
                             <span class="bar-name">CPU</span>
-                            <div class="bar-track"><div class="bar-fill cpu" [style.width.%]="getBarWidth('cpu')"></div></div>
-                            <span class="bar-value">{{ formatValue('cpu') }}</span>
+                            <div class="bar-track">
+                                <div class="bar-fill cpu" [style.width.%]="getBarWidth('cpu')"></div>
+                            </div>
+                            <span class="bar-value">{{ formatShownValue('cpu') }}</span>
                         </div>
                         <div class="bar-row">
                             <span class="bar-name">RAM</span>
-                            <div class="bar-track"><div class="bar-fill ram" [style.width.%]="getBarWidth('ram')"></div></div>
-                            <span class="bar-value">{{ formatValue('ram') }}</span>
+                            <div class="bar-track">
+                                <div class="bar-fill ram" [style.width.%]="getBarWidth('ram')"></div>
+                            </div>
+                            <span class="bar-value">{{ formatShownValue('ram') }}</span>
                         </div>
                         <div class="bar-row">
                             <span class="bar-name">Disk</span>
-                            <div class="bar-track"><div class="bar-fill disk" [style.width.%]="getBarWidth('disk')"></div></div>
-                            <span class="bar-value">{{ formatValue('disk') }}</span>
+                            <div class="bar-track">
+                                <div class="bar-fill disk" [style.width.%]="getBarWidth('disk')"></div>
+                            </div>
+                            <span class="bar-value">{{ formatShownValue('disk') }}</span>
                         </div>
                         <div class="bar-row">
                             <span class="bar-name">Ping</span>
-                            <div class="bar-track"><div class="bar-fill ping" [style.width.%]="getBarWidth('ping')"></div></div>
-                            <span class="bar-value">{{ formatValue('ping') }}</span>
+                            <div class="bar-track">
+                                <div class="bar-fill ping" [style.width.%]="getBarWidth('ping')"></div>
+                            </div>
+                            <span class="bar-value">{{ formatShownValue('ping') }}</span>
                         </div>
                     </div>
                 </div>
@@ -186,7 +236,8 @@
 
         <div class="parameter-graphs">
             <div class="parameter-graph card">
-                <h3 class="parameter-title"><i class="bi bi-thermometer-half temp-text" aria-hidden="true"></i> Temperature (°C)</h3>
+                <h3 class="parameter-title"><i class="bi bi-thermometer-half temp-text" aria-hidden="true"></i>
+                    Temperature (°C)</h3>
                 <div class="parameter-values">
                     <span class="parameter-value">–</span>
                 </div>
@@ -196,9 +247,10 @@
             <div class="parameter-graph card">
                 <h3 class="parameter-title"><i class="bi bi-memory ram-text" aria-hidden="true"></i> RAM Usage (%)</h3>
                 <div class="parameter-values">
-                    <span class="parameter-value">{{ formatValue('ram') }}</span>
+                    <span class="parameter-value">{{ formatShownValue('ram') }}</span>
                     @if (getChange('ram') !== null) {
-                    <span class="change {{ getChangeClass('ram') }}"><i class="bi {{ getChangeIcon('ram') }}" aria-hidden="true"></i> {{ formatChange('ram', 'pp') }}</span>
+                    <span class="change {{ getChangeClass('ram') }}"><i class="bi {{ getChangeIcon('ram') }}"
+                            aria-hidden="true"></i> {{ formatChange('ram', 'pp') }}</span>
                     <span class="change-time">(1h)</span>
                     }
                 </div>
@@ -208,11 +260,13 @@
             </div>
 
             <div class="parameter-graph card">
-                <h3 class="parameter-title"><i class="bi bi-device-hdd disk-text" aria-hidden="true"></i> Disk Usage (%)</h3>
+                <h3 class="parameter-title"><i class="bi bi-device-hdd disk-text" aria-hidden="true"></i> Disk Usage (%)
+                </h3>
                 <div class="parameter-values">
-                    <span class="parameter-value">{{ formatValue('disk') }}</span>
+                    <span class="parameter-value">{{ formatShownValue('disk') }}</span>
                     @if (getChange('disk') !== null) {
-                    <span class="change {{ getChangeClass('disk') }}"><i class="bi {{ getChangeIcon('disk') }}" aria-hidden="true"></i> {{ formatChange('disk', 'pp') }}</span>
+                    <span class="change {{ getChangeClass('disk') }}"><i class="bi {{ getChangeIcon('disk') }}"
+                            aria-hidden="true"></i> {{ formatChange('disk', 'pp') }}</span>
                     <span class="change-time">(1h)</span>
                     }
                 </div>
@@ -222,10 +276,13 @@
             </div>
 
             <div class="parameter-graph card">
-                <h3 class="parameter-title"><i class="bi bi-arrow-left-right net-in-text" aria-hidden="true"></i> Network (Mbps)</h3>
+                <h3 class="parameter-title"><i class="bi bi-arrow-left-right net-in-text" aria-hidden="true"></i>
+                    Network (Mbps)</h3>
                 <div class="parameter-values">
-                    <span class="net-value"><i class="bi bi-arrow-down net-in-text" aria-hidden="true"></i> {{ formatValue('networkIn') }}</span>
-                    <span class="net-value"><i class="bi bi-arrow-up net-out-text" aria-hidden="true"></i> {{ formatValue('networkOut') }}</span>
+                    <span class="net-value"><i class="bi bi-arrow-down net-in-text" aria-hidden="true"></i> {{
+                        formatShownValue('networkIn') }}</span>
+                    <span class="net-value"><i class="bi bi-arrow-up net-out-text" aria-hidden="true"></i> {{
+                        formatShownValue('networkOut') }}</span>
                 </div>
                 <div class="small-chart">
                     <canvas baseChart type="line" [data]="networkChartData()" [options]="networkChartOptions"></canvas>
@@ -235,9 +292,10 @@
             <div class="parameter-graph card">
                 <h3 class="parameter-title"><i class="bi bi-clock ping-text" aria-hidden="true"></i> Ping (ms)</h3>
                 <div class="parameter-values">
-                    <span class="parameter-value">{{ formatValue('ping') }}</span>
+                    <span class="parameter-value">{{ formatShownValue('ping') }}</span>
                     @if (getChange('ping') !== null) {
-                    <span class="change {{ getChangeClass('ping') }}"><i class="bi {{ getChangeIcon('ping') }}" aria-hidden="true"></i> {{ formatChange('ping', 'ms') }}</span>
+                    <span class="change {{ getChangeClass('ping') }}"><i class="bi {{ getChangeIcon('ping') }}"
+                            aria-hidden="true"></i> {{ formatChange('ping', 'ms') }}</span>
                     <span class="change-time">(1h)</span>
                     }
                 </div>

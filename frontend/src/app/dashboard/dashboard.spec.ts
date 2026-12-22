@@ -262,6 +262,78 @@ describe('Dashboard', () => {
     expect(component.formatValue('networkIn')).toBe('5 Mbps');
   });
 
+  it('shows the first value of a device right away', () => {
+    loadDevices([createDevice(1, 'Laptop')]);
+    loadDeviceData(createMetric(1, 42));
+
+    expect(component.formatShownValue('cpu')).toBe('42 %');
+    expect(component.formatShownValue('networkOut')).toBe('6 Mbps');
+  });
+
+  it('moves a shown value smoothly to the new metric', async () => {
+    loadDevices([createDevice(1, 'Laptop')]);
+    loadDeviceData(createMetric(1, 42));
+
+    metrics$.next(createMetric(1, 60));
+
+    expect(component.formatValue('cpu')).toBe('60 %');
+    expect(component.formatShownValue('cpu')).toBe('42 %');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(component.formatShownValue('cpu')).toBe('60 %');
+  });
+
+  it('does not move the shown values from the previous device', () => {
+    loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Laptop')]);
+    loadDeviceData(createMetric(1, 42));
+
+    component.selectDevice(2);
+    expect(component.formatShownValue('cpu')).toBe('–');
+    loadDeviceData(createMetric(2, 70));
+
+    expect(component.formatShownValue('cpu')).toBe('70 %');
+  });
+
+  it('keeps the data when the selected device is clicked again', () => {
+    loadDevices([createDevice(1, 'Laptop')]);
+    loadDeviceData(createMetric(1, 42), [createMetric(1, 40, 5)]);
+
+    component.selectDevice(1);
+
+    http.expectNone(`${DEVICES_URL}/1/metrics/latest`);
+    expect(component.cpuUsage()).toBe(42);
+    expect(component.history().length).toBe(1);
+  });
+
+  it('loads the data again when the selected device is clicked after an error', () => {
+    loadDevices([createDevice(1, 'Laptop')]);
+    http.expectOne(`${DEVICES_URL}/1/metrics/latest`).flush('failure', { status: 500, statusText: 'Server Error' });
+    http.expectOne((request) => request.url === `${DEVICES_URL}/1/metrics`).flush({ content: [] });
+    http.expectOne(`${DEVICES_URL}/1/thresholds`).flush(createThresholds(1));
+    expect(component.metricError()).not.toBe('');
+
+    component.selectDevice(1);
+    loadDeviceData(createMetric(1, 42));
+
+    expect(component.metricError()).toBe('');
+    expect(component.cpuUsage()).toBe(42);
+  });
+
+  it('shows the loading state until the first device has its data', () => {
+    expect(component.isLoading()).toBe(true);
+
+    loadDevices([createDevice(1, 'Laptop')]);
+    expect(component.isLoading()).toBe(true);
+
+    loadDeviceData(createMetric(1, 42));
+    expect(component.isLoading()).toBe(false);
+  });
+
+  it('stops loading when there are no devices', () => {
+    loadDevices([]);
+
+    expect(component.isLoading()).toBe(false);
+  });
+
   it('adds a device announced over the websocket and selects it', () => {
     loadDevices([]);
 
@@ -303,6 +375,7 @@ describe('Dashboard', () => {
     expect(component.visibleDevices().length).toBe(0);
     expect(component.selectedDeviceId()).toBeNull();
     expect(component.devicesError()).not.toBe('');
+    expect(component.isLoading()).toBe(false);
   });
 
   it('maps device types to categories', () => {
