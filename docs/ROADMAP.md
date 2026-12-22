@@ -239,7 +239,7 @@
   - The schema from V1 was compared with pg_dump against the schema Hibernate creates from the entities: identical except the readable foreign key names and the new lower(username) index
   - Tests: LegacySchemaMigrationIntegrationTest (old database gets unique constraints, missing tables, foreign keys and history 0, 1, 2), DuplicateDeviceNamesSchemaIntegrationTest (Flyway API: duplicates fail with a message and roll back, a second run changes nothing, an empty database has no baseline), PostgresQueryIntegrationTest rejects usernames that differ only in case
   - Neon check by Stano (2026-12-22): no duplicate usernames, device names or machine hashes. device_token_hash, token_issued_at, device_details and device_detail_disks are missing (the services were suspended before tasks 94 and 95), V1 adds them. Unique constraints and foreign keys exist with Hibernate names, V1 recognizes them by column. metrics.ram was nullable on Neon, V1 makes it NOT NULL (pg_temp.ensure_not_null) and stops with a clear message if a metric without RAM exists
-  - Before the first deploy Stano checks that no metric has an empty ram and creates a Neon branch as a backup
+  - Neon has no metric with an empty ram (checked by Stano on 2026-12-22), so V1 and V2 can run there. Before the first deploy Stano creates a Neon branch as a backup
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
