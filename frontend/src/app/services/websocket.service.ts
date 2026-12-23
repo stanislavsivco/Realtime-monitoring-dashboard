@@ -3,6 +3,7 @@ import { Client } from '@stomp/stompjs';
 import { Subject } from 'rxjs';
 import { MetricDTO } from './metric.service';
 import { DeviceDTO } from './device.service';
+import { AlertDTO } from './alert.service';
 import { environment } from '../../environments/environment';
 
 @Injectable({
@@ -16,6 +17,8 @@ export class WebsocketService {
   devices$ = this.devicesSubject.asObservable();
   private deletedDevicesSubject = new Subject<number>();
   deletedDevices$ = this.deletedDevicesSubject.asObservable();
+  private alertsSubject = new Subject<AlertDTO>();
+  alerts$ = this.alertsSubject.asObservable();
 
   constructor() {
     this.client = new Client({
@@ -29,6 +32,9 @@ export class WebsocketService {
         });
         this.client.subscribe('/topic/devices/delete', (message) => {
           this.deletedDevicesSubject.next(JSON.parse(message.body));
+        });
+        this.client.subscribe('/topic/alerts', (message) => {
+          this.alertsSubject.next(JSON.parse(message.body));
         });
       }
     });

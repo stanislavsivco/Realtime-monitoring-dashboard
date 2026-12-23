@@ -184,7 +184,6 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.websocketService.connect();
 
     this.deviceService.getDevices().subscribe({
       next: (deviceList) => {

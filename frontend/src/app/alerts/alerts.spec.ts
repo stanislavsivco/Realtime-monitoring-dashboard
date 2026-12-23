@@ -1,9 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Subject } from 'rxjs';
 
 import { Alerts } from './alerts';
 import { AlertDTO, AlertPage } from '../services/alert.service';
+import { WebsocketService } from '../services/websocket.service';
+import { AuthService } from '../services/auth.service';
 
 const ALERTS_URL = 'http://localhost:8080/api/alerts';
 
@@ -27,11 +30,18 @@ function createPage(content: AlertDTO[]): AlertPage {
 describe('Alerts', () => {
   let fixture: ComponentFixture<Alerts>;
   let http: HttpTestingController;
+  let alerts$: Subject<AlertDTO>;
 
   beforeEach(async () => {
+    alerts$ = new Subject<AlertDTO>();
+
     await TestBed.configureTestingModule({
       imports: [Alerts],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: WebsocketService, useValue: { alerts$: alerts$ } },
+      ],
     }).compileComponents();
 
     http = TestBed.inject(HttpTestingController);
@@ -104,5 +114,81 @@ describe('Alerts', () => {
 
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('.alerts-error')?.textContent).toContain('Could not load alerts');
+  });
+
+
+  it('adds a new alert from the websocket to the top', async () => {
+    const element = await respondWith(createPage([createAlert(1, 'WARNING', false, false)]));
+
+    alerts$.next(createAlert(2, 'CRITICAL', false, false));
+    fixture.detectChanges();
+
+    const messages = Array.from(element.querySelectorAll('.alert-message')).map((item) => item.textContent?.trim());
+    expect(messages).toEqual(['message 2', 'message 1']);
+  });
+
+  it('updates a known alert instead of adding it again', async () => {
+    const element = await respondWith(createPage([createAlert(1, 'WARNING', false, false)]));
+
+    alerts$.next(createAlert(1, 'WARNING', true, false));
+    fixture.detectChanges();
+
+    expect(element.querySelectorAll('.alert-row').length).toBe(1);
+    expect(element.querySelector('.alert-state')?.textContent?.trim()).toBe('Acknowledged');
+  });
+
+  it('ignores changes of alerts that are not on the page', async () => {
+    const element = await respondWith(createPage([createAlert(1, 'WARNING', false, false)]));
+
+    alerts$.next(createAlert(9, 'WARNING', false, true));
+    fixture.detectChanges();
+
+    expect(element.querySelectorAll('.alert-row').length).toBe(1);
+  });
+
+  it('keeps at most ten alerts', async () => {
+    const list: AlertDTO[] = [];
+    for (let i = 1; i <= 10; i++) {
+      list.push(createAlert(i, 'WARNING', false, false));
+    }
+    const element = await respondWith(createPage(list));
+
+    alerts$.next(createAlert(11, 'CRITICAL', false, false));
+    fixture.detectChanges();
+
+    expect(element.querySelectorAll('.alert-row').length).toBe(10);
+    expect(element.querySelector('.alert-message')?.textContent?.trim()).toBe('message 11');
+  });
+
+  it('does not show the action buttons to a viewer', async () => {
+    TestBed.inject(AuthService).setCurrentUser({ username: 'viewer', role: 'VIEWER' });
+    const element = await respondWith(createPage([createAlert(1, 'WARNING', false, false)]));
+
+    expect(element.querySelectorAll('.alert-btn').length).toBe(0);
+  });
+
+  it('lets an admin acknowledge an alert', async () => {
+    TestBed.inject(AuthService).setCurrentUser({ username: 'admin', role: 'ADMIN' });
+    const element = await respondWith(createPage([createAlert(1, 'WARNING', false, false)]));
+    expect(element.querySelectorAll('.alert-btn').length).toBe(2);
+
+    (element.querySelector('.alert-btn') as HTMLButtonElement).click();
+    const request = http.expectOne(ALERTS_URL + '/1/acknowledge');
+    expect(request.request.method).toBe('PATCH');
+    request.flush(createAlert(1, 'WARNING', true, false));
+    fixture.detectChanges();
+
+    expect(element.querySelector('.alert-state')?.textContent?.trim()).toBe('Acknowledged');
+  });
+
+  it('shows an error when an action fails', async () => {
+    TestBed.inject(AuthService).setCurrentUser({ username: 'admin', role: 'ADMIN' });
+    const element = await respondWith(createPage([createAlert(1, 'WARNING', true, false)]));
+
+    (element.querySelector('.alert-btn') as HTMLButtonElement).click();
+    http.expectOne(ALERTS_URL + '/1/resolve').flush('failure', { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+
+    expect(element.querySelector('.alerts-error')?.textContent).toContain('permission');
   });
 });
