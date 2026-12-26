@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface LoginResponse {
@@ -41,14 +41,25 @@ export class AuthService {
     }
 
     loadCsrfToken(): void {
-        this.http.get<CsrfResponse>(`${this.baseUrl}/csrf`).subscribe({
-            next: (response) => {
-                this.csrfToken = response.token;
-            },
+        this.fetchCsrfToken().subscribe({
             error: () => {
                 this.csrfToken = null;
             }
         });
+    }
+
+    fetchCsrfToken(): Observable<CsrfResponse> {
+        return this.http.get<CsrfResponse>(`${this.baseUrl}/csrf`).pipe(
+            tap((response) => {
+                this.csrfToken = response.token;
+            })
+        );
+    }
+
+    clearOldStorage(): void {
+        localStorage.removeItem('token');
+        localStorage.removeItem('username');
+        localStorage.removeItem('role');
     }
 
     getCsrfToken(): string | null {

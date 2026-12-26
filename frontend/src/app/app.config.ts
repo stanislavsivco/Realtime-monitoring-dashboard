@@ -12,7 +12,9 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     provideHttpClient(withInterceptors([authInterceptor])),
     provideAppInitializer(() => {
-      inject(AuthService).loadCsrfToken();
+      const authService = inject(AuthService);
+      authService.clearOldStorage();
+      authService.loadCsrfToken();
     })
   ]
 };
