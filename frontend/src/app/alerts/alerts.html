@@ -8,6 +8,10 @@
     <div class="alerts-error">{{ errorMessage() }}</div>
     }
 
+    @if (actionError() !== '') {
+    <div class="alerts-error">{{ actionError() }}</div>
+    }
+
     <div class="alerts-list">
         @for (item of alerts(); track item.id) {
         <div class="alert-row">
@@ -26,6 +30,16 @@
                 <span>New</span>
                 }
             </div>
+            @if (isAdmin() && !item.resolved) {
+            <div class="alert-actions">
+                @if (!item.acknowledged) {
+                <button class="alert-btn" type="button" (click)="acknowledge(item)" [disabled]="busyAlertId() !== null"
+                    [attr.aria-label]="'Acknowledge alert on ' + item.deviceName">Acknowledge</button>
+                }
+                <button class="alert-btn" type="button" (click)="resolve(item)" [disabled]="busyAlertId() !== null"
+                    [attr.aria-label]="'Resolve alert on ' + item.deviceName">Resolve</button>
+            </div>
+            }
         </div>
         } @empty {
         <div class="alerts-empty">No alerts found</div>

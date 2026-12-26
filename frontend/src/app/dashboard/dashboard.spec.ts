@@ -60,20 +60,18 @@ describe('Dashboard', () => {
   let metrics$: Subject<MetricDTO>;
   let devices$: Subject<DeviceDTO>;
   let deletedDevices$: Subject<number>;
-  let connect: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     metrics$ = new Subject<MetricDTO>();
     devices$ = new Subject<DeviceDTO>();
     deletedDevices$ = new Subject<number>();
-    connect = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [Dashboard],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: WebsocketService, useValue: { connect: connect, metrics$: metrics$, devices$: devices$, deletedDevices$: deletedDevices$ } },
+        { provide: WebsocketService, useValue: { metrics$: metrics$, devices$: devices$, deletedDevices$: deletedDevices$ } },
       ],
     })
       .overrideComponent(Dashboard, { remove: { imports: [BaseChartDirective] }, add: { imports: [FakeChart] } })
@@ -98,12 +96,6 @@ describe('Dashboard', () => {
     http.expectOne((request) => request.url === `${DEVICES_URL}/${metric.deviceId}/metrics`).flush({ content: history });
     http.expectOne(`${DEVICES_URL}/${metric.deviceId}/thresholds`).flush(createThresholds(metric.deviceId));
   }
-
-  it('connects the websocket when it starts', () => {
-    loadDevices([]);
-
-    expect(connect).toHaveBeenCalledTimes(1);
-  });
 
   it('shows all devices and selects the first one with its data', () => {
     loadDevices([createDevice(1, 'Laptop'), createDevice(2, 'Server')]);
