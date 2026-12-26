@@ -23,6 +23,18 @@ public final class PostgresTestDatabase {
     private PostgresTestDatabase() {
     }
 
+    public static String createDatabaseUrl(String... setupStatements) {
+        return createDatabase(setupStatements);
+    }
+
+    public static String username() {
+        return CONTAINER.getUsername();
+    }
+
+    public static String password() {
+        return CONTAINER.getPassword();
+    }
+
     public static void register(DynamicPropertyRegistry registry) {
         registerWithSetup(registry);
     }

@@ -12,7 +12,6 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -290,14 +289,18 @@ class PostgresQueryIntegrationTest {
     }
 
     @Test
-    void databaseAllowsUsernamesDifferingOnlyInCaseAndCaseInsensitiveLookupThenFails() {
+    void databaseRejectsUsernamesDifferingOnlyInCase() {
         userRepository.saveAndFlush(User.builder().username("Case.User").password("x").role(Role.VIEWER).build());
-        userRepository.saveAndFlush(User.builder().username("case.user").password("y").role(Role.VIEWER).build());
+
+        assertThrows(DataIntegrityViolationException.class, () -> userRepository.saveAndFlush(
+                User.builder().username("case.user").password("y").role(Role.VIEWER).build()));
+    }
+
+    @Test
+    void caseInsensitiveLookupFindsTheOnlyMatchingUser() {
+        userRepository.saveAndFlush(User.builder().username("Mixed.Case").password("x").role(Role.VIEWER).build());
         entityManager.clear();
 
-        assertThat(userRepository.findAll()).extracting(User::getUsername)
-                .contains("Case.User", "case.user");
-        assertThrows(IncorrectResultSizeDataAccessException.class,
-                () -> userRepository.findByUsernameIgnoreCase("CASE.USER"));
+        assertThat(userRepository.findByUsernameIgnoreCase("MIXED.CASE")).map(User::getUsername).contains("Mixed.Case");
     }
 }

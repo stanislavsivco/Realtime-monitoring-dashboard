@@ -1,7 +1,7 @@
 package com.realtime_monitoring_dashboard.backend.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 
@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -100,16 +101,51 @@ class LegacySchemaMigrationIntegrationTest {
     }
 
     @Test
-    void ddlAutoDoesNotAddUniqueConstraintToExistingUsersTable() {
-        assertThat(schema.uniqueConstraintCount("users", "username")).isZero();
+    void flywayAddsUniqueConstraintToExistingUsersTable() {
+        assertThat(schema.uniqueConstraintCount("users", "username")).isEqualTo(1);
 
-        assertDoesNotThrow(() -> userRepository.saveAndFlush(
+        assertThrows(DataIntegrityViolationException.class, () -> userRepository.saveAndFlush(
                 User.builder().username("legacy-admin").password("y").role(Role.VIEWER).build()));
     }
 
     @Test
-    void ddlAutoDoesNotAddUniqueConstraintToExistingDevicesTable() {
-        assertThat(schema.uniqueConstraintCount("devices", "name")).isZero();
+    void flywayAddsCaseInsensitiveUniqueIndexOnUsernames() {
+        assertThat(schema.jdbc().queryForObject(
+                "select indexdef from pg_indexes where indexname = 'ux_users_username_lower'", String.class))
+                .contains("UNIQUE").contains("lower");
+    }
+
+    @Test
+    void flywayAddsUniqueConstraintsToExistingDevicesTable() {
+        assertThat(schema.uniqueConstraintCount("devices", "name")).isEqualTo(1);
+        assertThat(schema.uniqueConstraintCount("devices", "machine_id_hash")).isEqualTo(1);
+        assertThat(schema.uniqueConstraintCount("devices", "device_token_hash")).isEqualTo(1);
+    }
+
+    @Test
+    void tablesAndColumnsMissingInTheOldDatabaseAreCreated() {
+        List<String> tables = schema.jdbc().queryForList(
+                "select table_name from information_schema.tables where table_schema = 'public'", String.class);
+
+        assertThat(tables).contains("metrics", "alerts", "thresholds", "blocked_devices", "device_details", "device_detail_disks");
+        assertThat(schema.isNullable("devices", "device_token_hash")).isTrue();
+        assertThat(schema.isNullable("devices", "token_issued_at")).isTrue();
+    }
+
+    @Test
+    void foreignKeysPointToDevices() {
+        Integer foreignKeys = schema.jdbc().queryForObject(
+                "select count(*) from pg_constraint where contype = 'f' and confrelid = 'devices'::regclass", Integer.class);
+
+        assertThat(foreignKeys).isEqualTo(4);
+    }
+
+    @Test
+    void oldDatabaseGetsBaselineZeroAndBothMigrations() {
+        List<String> versions = schema.jdbc().queryForList(
+                "select version from flyway_schema_history where success order by installed_rank", String.class);
+
+        assertThat(versions).containsExactly("0", "1", "2");
     }
 
     @Test

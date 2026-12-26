@@ -18,6 +18,7 @@ Real-time monitoring of network devices. School project for the Deutsche Telekom
 - Metrics older than METRIC_RETENTION_DAYS are deleted every hour (MetricRetentionService).
 - POST /api/auth/login and /api/auth/register are rate limited per IP (AuthRateLimitFilter), over the limit they return 429 with Retry-After. For login only failed attempts count, a successful login gives its slot back.
 - spring.jpa.open-in-view is false. Load lazy associations inside the service (transaction, @EntityGraph or a join fetch), never in a controller or during JSON serialization.
+- The schema is managed by Flyway (backend/src/main/resources/db/migration), Hibernate only validates it (ddl-auto: validate). Every entity change needs a new migration V<next>__<description>.sql. Never edit a migration that was already applied, fix it with the next one. New migrations must also work on the existing Neon database.
 
 ## Security rules (mandatory)
 - No passwords, tokens or JWT secrets in Git. Everything comes from environment variables (.env is gitignored, template in .env.example).
