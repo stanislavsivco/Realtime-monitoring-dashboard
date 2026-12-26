@@ -32,6 +32,8 @@ python -m unittest agentTests -v
 
 The tests need no running backend, no network and no AGENT_API_KEY. They load agent.py with test settings, redirect .device_id and .machine_id to a temporary folder and mock requests, psutil, py-machineid and time.sleep, so your real cached device ID is never touched.
 
+The pipeline runs these tests on Ubuntu, Windows and macOS. Because they mock py-machineid, it then runs `python check_machine_id.py`, which reads the real machine ID, prints OK or FAIL (never the ID itself) and fails the job on FAIL.
+
 ## Configuration
 Set `BACKEND_BASE_URL` as an environment variable if the backend is not running on `localhost:8080`, e.g.:
 
