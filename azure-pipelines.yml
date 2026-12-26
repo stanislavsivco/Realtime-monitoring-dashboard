@@ -30,15 +30,30 @@ stages:
             workingDirectory: backend
             displayName: Backend Docker image build
       - job: Agent
+        strategy:
+          matrix:
+            Linux:
+              agentImage: ubuntu-latest
+            Windows:
+              agentImage: windows-latest
+            macOS:
+              agentImage: macos-latest
+        pool:
+          vmImage: $(agentImage)
         steps:
           - task: UsePythonVersion@0
             inputs:
               versionSpec: '3.12'
-          - script: |
-              python -m pip install -r requirements.txt
-              python -m unittest agentTests -v
+          - script: python -m pip install -r requirements.txt
+            workingDirectory: agent
+            displayName: Agent dependencies
+          - script: python -m unittest agentTests -v
             workingDirectory: agent
             displayName: Agent tests
+          - script: python check_machine_id.py
+            workingDirectory: agent
+            displayName: Machine ID check
+            condition: succeededOrFailed()
       - job: Frontend
         steps:
           - task: NodeTool@0

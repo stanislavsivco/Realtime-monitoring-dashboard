@@ -240,6 +240,7 @@
   - Tests: LegacySchemaMigrationIntegrationTest (old database gets unique constraints, missing tables, foreign keys and history 0, 1, 2), DuplicateDeviceNamesSchemaIntegrationTest (Flyway API: duplicates fail with a message and roll back, a second run changes nothing, an empty database has no baseline), PostgresQueryIntegrationTest rejects usernames that differ only in case
   - Neon check by Stano (2026-12-22): no duplicate usernames, device names or machine hashes. device_token_hash, token_issued_at, device_details and device_detail_disks are missing (the services were suspended before tasks 94 and 95), V1 adds them. Unique constraints and foreign keys exist with Hibernate names, V1 recognizes them by column. metrics.ram was nullable on Neon, V1 makes it NOT NULL (pg_temp.ensure_not_null) and stops with a clear message if a metric without RAM exists
   - Neon has no metric with an empty ram (checked by Stano on 2026-12-22), so V1 and V2 can run there. Before the first deploy Stano creates a Neon branch as a backup
+- Agent tests on Windows, macOS and Linux (branch 92-tests-for-different-OS): the Agent job in azure-pipelines.yml is a matrix of ubuntu-latest, windows-latest and macos-latest, agent/check_machine_id.py then verifies that py-machineid reads a real machine ID on each of them
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
