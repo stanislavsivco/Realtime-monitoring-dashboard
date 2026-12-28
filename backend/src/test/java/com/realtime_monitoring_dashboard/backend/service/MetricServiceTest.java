@@ -7,8 +7,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -16,6 +18,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +35,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.realtime_monitoring_dashboard.backend.dto.AggregatedMetricsDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
@@ -63,6 +68,8 @@ class MetricServiceTest {
     private SimpMessagingTemplate messagingTemplate;
     @Mock
     private DeviceStatusCalculator statusCalculator;
+    @Mock
+    private TransactionTemplate transactionTemplate;
 
     @InjectMocks
     private MetricService metricService;
@@ -70,6 +77,21 @@ class MetricServiceTest {
     @BeforeEach
     void deviceExists() {
         when(deviceRepository.existsById(any(Long.class))).thenReturn(true);
+    }
+
+    @BeforeEach
+    void transactionTemplateRunsTheCallback() {
+        doAnswer(inv -> {
+            Consumer<TransactionStatus> callback = inv.getArgument(0);
+            callback.accept(null);
+            return null;
+        }).when(transactionTemplate).executeWithoutResult(any());
+    }
+
+    private void stubLockedDevices(Device... devices) {
+        for (Device device : devices) {
+            when(deviceRepository.findByIdForUpdate(device.getId())).thenReturn(Optional.of(device));
+        }
     }
 
     private static Device device(Long id, String name, DeviceStatus status) {
@@ -90,7 +112,7 @@ class MetricServiceTest {
     @Test
     void saveMetricStoresAllFieldsIncludingNetworkThroughput() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
 
@@ -115,7 +137,7 @@ class MetricServiceTest {
 
     @Test
     void saveMetricAlwaysUsesServerTime() {
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device(1L, "Server-1", DeviceStatus.ONLINE)));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device(1L, "Server-1", DeviceStatus.ONLINE)));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
         LocalDateTime before = LocalDateTime.now();
@@ -129,7 +151,7 @@ class MetricServiceTest {
 
     @Test
     void saveMetricThrowsNotFoundWhenDeviceMissing() {
-        when(deviceRepository.findById(99L)).thenReturn(Optional.empty());
+        when(deviceRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         IngestMetricRequestDTO input = IngestMetricRequestDTO.builder().deviceId(99L).cpu(10.0).ram(10.0).disk(10.0).build();
         ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
@@ -142,7 +164,7 @@ class MetricServiceTest {
     @Test
     void transitionToCriticalResolvesOldAlertsAndCreatesCriticalAlert() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.CRITICAL);
         stubSavesToEchoArguments();
 
@@ -156,7 +178,7 @@ class MetricServiceTest {
     @Test
     void transitionToWarningResolvesOldAlertsAndCreatesWarningAlert() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.WARNING);
         stubSavesToEchoArguments();
 
@@ -170,7 +192,7 @@ class MetricServiceTest {
     @Test
     void transitionToOnlineOnlyResolvesWithoutCreatingAlert() {
         Device device = device(1L, "Server-1", DeviceStatus.CRITICAL);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
 
@@ -184,7 +206,7 @@ class MetricServiceTest {
     @Test
     void unchangedStatusDoesNotTriggerResolve() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
 
@@ -197,7 +219,7 @@ class MetricServiceTest {
     @Test
     void repeatedCriticalReadingsKeepCreatingAlertsWithoutResolving() {
         Device device = device(1L, "Server-1", DeviceStatus.CRITICAL);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.CRITICAL);
         stubSavesToEchoArguments();
 
@@ -211,6 +233,7 @@ class MetricServiceTest {
     void checkOfflineDevicesMarksDeviceOfflineWhenNoMetricsExist() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
         when(deviceRepository.findAll()).thenReturn(List.of(device));
+        stubLockedDevices(device);
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(Optional.empty());
         stubSavesToEchoArguments();
 
@@ -226,6 +249,7 @@ class MetricServiceTest {
     void checkOfflineDevicesMarksDeviceOfflineWhenLatestMetricIsStale() {
         Device device = device(1L, "Server-1", DeviceStatus.WARNING);
         when(deviceRepository.findAll()).thenReturn(List.of(device));
+        stubLockedDevices(device);
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(
                 Optional.of(Metric.builder().timestamp(LocalDateTime.now().minusSeconds(120)).build()));
         stubSavesToEchoArguments();
@@ -243,6 +267,7 @@ class MetricServiceTest {
         Device failing = device(1L, "Server-1", DeviceStatus.ONLINE);
         Device stale = device(2L, "Server-2", DeviceStatus.ONLINE);
         when(deviceRepository.findAll()).thenReturn(List.of(failing, stale));
+        stubLockedDevices(failing, stale);
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenThrow(new IllegalStateException("database error"));
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(2L)).thenReturn(Optional.empty());
         stubSavesToEchoArguments();
@@ -264,6 +289,7 @@ class MetricServiceTest {
     void checkOfflineDevicesLeavesFreshDeviceUntouched() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
         when(deviceRepository.findAll()).thenReturn(List.of(device));
+        stubLockedDevices(device);
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(
                 Optional.of(Metric.builder().timestamp(LocalDateTime.now()).build()));
 
@@ -285,6 +311,49 @@ class MetricServiceTest {
         verify(metricRepository, never()).findTopByDeviceIdOrderByTimestampDesc(any(Long.class));
         verify(deviceRepository, never()).save(any(Device.class));
         verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), any(String.class));
+    }
+
+    @Test
+    void checkOfflineDevicesChecksEveryDeviceInItsOwnTransaction() {
+        Device first = device(1L, "Server-1", DeviceStatus.ONLINE);
+        Device second = device(2L, "Server-2", DeviceStatus.ONLINE);
+        when(deviceRepository.findAll()).thenReturn(List.of(first, second));
+        stubLockedDevices(first, second);
+        when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(any(Long.class))).thenReturn(
+                Optional.of(Metric.builder().timestamp(LocalDateTime.now()).build()));
+
+        metricService.checkOfflineDevices();
+
+        verify(transactionTemplate, times(2)).executeWithoutResult(any());
+        verify(deviceRepository).findByIdForUpdate(1L);
+        verify(deviceRepository).findByIdForUpdate(2L);
+    }
+
+    @Test
+    void checkOfflineDevicesTrustsTheLockedRowOverTheFirstRead() {
+        Device listed = device(1L, "Server-1", DeviceStatus.ONLINE);
+        Device lockedMeanwhileOffline = device(1L, "Server-1", DeviceStatus.OFFLINE);
+        when(deviceRepository.findAll()).thenReturn(List.of(listed));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(lockedMeanwhileOffline));
+
+        metricService.checkOfflineDevices();
+
+        verify(metricRepository, never()).findTopByDeviceIdOrderByTimestampDesc(any(Long.class));
+        verify(deviceRepository, never()).save(any(Device.class));
+        verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), any(String.class));
+    }
+
+    @Test
+    void checkOfflineDevicesSkipsDeviceDeletedSinceTheListWasRead() {
+        Device listed = device(1L, "Server-1", DeviceStatus.ONLINE);
+        when(deviceRepository.findAll()).thenReturn(List.of(listed));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
+
+        metricService.checkOfflineDevices();
+
+        verify(metricRepository, never()).findTopByDeviceIdOrderByTimestampDesc(any(Long.class));
+        verify(deviceRepository, never()).save(any(Device.class));
+        verify(messagingTemplate, never()).convertAndSend(eq("/topic/devices"), any(DeviceDTO.class));
     }
 
     @Test
@@ -405,7 +474,7 @@ class MetricServiceTest {
     @Test
     void statusChangeIsBroadcastToDevicesTopic() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.WARNING);
         stubSavesToEchoArguments();
 
@@ -420,7 +489,7 @@ class MetricServiceTest {
     @Test
     void offlineDeviceComingBackIsBroadcastAsOnline() {
         Device device = device(1L, "Server-1", DeviceStatus.OFFLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
 
@@ -434,7 +503,7 @@ class MetricServiceTest {
     @Test
     void unchangedStatusIsNotBroadcastToDevicesTopic() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
 
@@ -477,7 +546,7 @@ class MetricServiceTest {
     @Test
     void thresholdChangeTurnsDeviceCriticalRightAwayAndBroadcastsIt() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(Optional.of(metric(5L, device)));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.CRITICAL);
         stubSavesToEchoArguments();
@@ -495,7 +564,7 @@ class MetricServiceTest {
     @Test
     void thresholdChangeBackToNormalTurnsDeviceOnlineAndResolvesAlerts() {
         Device device = device(1L, "Server-1", DeviceStatus.WARNING);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(Optional.of(metric(5L, device)));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
@@ -511,7 +580,7 @@ class MetricServiceTest {
     @Test
     void thresholdChangeWithoutStatusChangeDoesNotBroadcastOrStoreMetric() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(Optional.of(metric(5L, device)));
         when(statusCalculator.calculate(any(Device.class), any(Metric.class))).thenReturn(DeviceStatus.ONLINE);
         stubSavesToEchoArguments();
@@ -526,7 +595,7 @@ class MetricServiceTest {
     @Test
     void thresholdChangeKeepsOfflineDeviceOffline() {
         Device device = device(1L, "Server-1", DeviceStatus.OFFLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
 
         metricService.onThresholdUpdated(new ThresholdUpdatedEvent(1L));
 
@@ -538,7 +607,7 @@ class MetricServiceTest {
     @Test
     void thresholdChangeIgnoresDeviceWithoutMetrics() {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(Optional.empty());
 
         metricService.onThresholdUpdated(new ThresholdUpdatedEvent(1L));
@@ -552,7 +621,7 @@ class MetricServiceTest {
         Device device = device(1L, "Server-1", DeviceStatus.ONLINE);
         Metric stale = metric(5L, device);
         stale.setTimestamp(LocalDateTime.now().minusMinutes(5));
-        when(deviceRepository.findById(1L)).thenReturn(Optional.of(device));
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(device));
         when(metricRepository.findTopByDeviceIdOrderByTimestampDesc(1L)).thenReturn(Optional.of(stale));
 
         metricService.onThresholdUpdated(new ThresholdUpdatedEvent(1L));
@@ -563,7 +632,7 @@ class MetricServiceTest {
 
     @Test
     void thresholdChangeForDeletedDeviceDoesNothing() {
-        when(deviceRepository.findById(1L)).thenReturn(Optional.empty());
+        when(deviceRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
 
         metricService.onThresholdUpdated(new ThresholdUpdatedEvent(1L));
 

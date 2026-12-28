@@ -6,9 +6,18 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      connection-timeout: 10000
   flyway:
     baseline-on-migrate: true
     baseline-version: 0
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  task:
+    scheduling:
+      shutdown:
+        await-termination: true
+        await-termination-period: 20s
   jpa:
     open-in-view: false
     hibernate:
@@ -21,6 +30,24 @@ spring:
 server:
   port: 8080
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
+  shutdown: graceful
+
+management:
+  endpoints:
+    access:
+      default: none
+    web:
+      discovery:
+        enabled: false
+      exposure:
+        include: health
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+      show-components: never
+      cache:
+        time-to-live: 5s
 
 jwt:
   secret: ${JWT_SECRET}

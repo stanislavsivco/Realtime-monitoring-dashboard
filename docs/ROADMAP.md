@@ -251,6 +251,13 @@
   - A missing required query parameter now returns 400 "Parameter 'x' is required" instead of 500 (GlobalExceptionHandler)
   - Measured on PostgreSQL 18 with 600 000 metrics (5 devices, 7 days every 5 s): the 7d query for one device takes about 120 ms and uses idx_metrics_device_timestamp
   - Tests: MetricRangeTest, MetricAggregationIntegrationTest (buckets, average, minimum, maximum, window bounds, other devices, null network, empty result), MetricServiceTest (window, bucket, rounding), MetricControllerTest (400 for unknown or missing range, 404), ApiEdgeCasesIntegrationTest (end to end with the real database), ApiSecurityIntegrationTest matrix
+- Backend reliability (branch 111_feature/backend-reliability):
+  - Spring Boot Actuator with only the health endpoint: GET /actuator/health is public and returns just {"status": "UP"} or 503 {"status": "DOWN"}, it includes the database check, no components or details even for ADMIN. Every other actuator endpoint and the /actuator discovery page are switched off (401 without login, 404 with login). management.endpoint.health.cache.time-to-live is 5 s against frequent calls
+  - Graceful shutdown: server.shutdown graceful (already the default since Spring Boot 3.4, now written down), running scheduled tasks are awaited too (spring.task.scheduling.shutdown.await-termination, it was false), 20 s per shutdown phase so it ends before Render or Docker kill the process after 30 s
+  - Hikari connection-timeout 10 s instead of 30 s: when the database is down, requests and the health check fail after 10 s (measured: DOWN came after 30 s before, 10 s now)
+  - Device row lock: DeviceRepository.findByIdForUpdate (SELECT ... FOR UPDATE, only inside a transaction, Propagation.MANDATORY). saveMetric, onThresholdUpdated and the offline check lock the device first. checkOfflineDevices checks every device in its own transaction (TransactionTemplate) and decides from the locked row, so a metric that is being saved at the same moment can no longer be overwritten by OFFLINE with a false CRITICAL alert
+  - docker-compose: backend healthcheck with wget on /actuator/health, stop_grace_period 30 s, the local database has a pg_isready healthcheck and the backend waits for it (depends_on service_healthy)
+  - Tests: ActuatorHealthIntegrationTest (public status only, database check registered, other endpoints closed, shutdown settings), DeviceRowLockIntegrationTest (two real transactions on PostgreSQL: the offline check waits for a metric being saved and keeps the device ONLINE, ingest waits for the lock, the locking query refuses to run without a transaction), MetricServiceTest (own transaction per device, decision from the locked row, deleted device)
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
@@ -260,8 +267,7 @@
 - Render: check that AUTH_COOKIE_SAME_SITE=None is set on the backend (the services were suspended when PR 79 was merged), because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
 - Frontend (Peter): unlock the 6H, 24H and 7D chart buttons and load them from GET /api/devices/{id}/metrics/aggregated?range=6h|24h|7d (draw avg as the line, max can show spikes, a missing bucket is a gap)
 - Frontend: page with blocked devices (GET /api/devices/blocked, Unblock button calls DELETE /api/devices/blocked/{id}), and the delete confirmation should say that an agent device will be blocked
-- Health endpoint (Spring Boot Actuator, only /actuator/health public) for the Render health check and a docker-compose healthcheck
-- Lock the device row during ingest and the offline check, so a metric arriving at the same moment cannot be overwritten by OFFLINE (it heals itself with the next metric today)
+- Render (Stano): set Health Check Path to /actuator/health on the backend service, so a deploy only goes live when the new version answers UP
 - Filter alerts by deviceId (GET /api/alerts?deviceId=) for the device detail page
 - Endpoint for a user to change their own password (increase tokenVersion afterwards)
 - Entities Device, Metric, Alert and Threshold use Lombok @Data, the Device.metrics and Metric.device pair makes toString, equals and hashCode recurse, switch to @Getter/@Setter and drop the unused Device.metrics list (after the documentation branch is merged)
