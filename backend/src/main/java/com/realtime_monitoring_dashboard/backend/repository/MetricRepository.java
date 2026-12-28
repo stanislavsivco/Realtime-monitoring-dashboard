@@ -46,6 +46,26 @@ public interface MetricRepository extends JpaRepository<Metric, Long> {
         @Param("endDate") LocalDateTime endDate
     );
 
+    @Query(value = "SELECT date_bin(CAST(:bucket AS interval), m.\"timestamp\", TIMESTAMP '2000-01-01') AS \"bucketStart\", " +
+       "count(*) AS \"samples\", " +
+       "avg(m.cpu) AS \"avgCpu\", min(m.cpu) AS \"minCpu\", max(m.cpu) AS \"maxCpu\", " +
+       "avg(m.ram) AS \"avgRam\", min(m.ram) AS \"minRam\", max(m.ram) AS \"maxRam\", " +
+       "avg(m.disk) AS \"avgDisk\", min(m.disk) AS \"minDisk\", max(m.disk) AS \"maxDisk\", " +
+       "avg(m.latency_ms) AS \"avgLatencyMs\", min(m.latency_ms) AS \"minLatencyMs\", max(m.latency_ms) AS \"maxLatencyMs\", " +
+       "avg(m.network_in_mbps) AS \"avgNetworkInMbps\", min(m.network_in_mbps) AS \"minNetworkInMbps\", " +
+       "max(m.network_in_mbps) AS \"maxNetworkInMbps\", " +
+       "avg(m.network_out_mbps) AS \"avgNetworkOutMbps\", min(m.network_out_mbps) AS \"minNetworkOutMbps\", " +
+       "max(m.network_out_mbps) AS \"maxNetworkOutMbps\" " +
+       "FROM metrics m " +
+       "WHERE m.device_id = :deviceId AND m.\"timestamp\" >= :from AND m.\"timestamp\" <= :to " +
+       "GROUP BY 1 ORDER BY 1", nativeQuery = true)
+    List<MetricBucketView> findAggregatedMetrics(
+        @Param("deviceId") Long deviceId,
+        @Param("bucket") String bucket,
+        @Param("from") LocalDateTime from,
+        @Param("to") LocalDateTime to
+    );
+
     @Modifying
     @Query("DELETE FROM Metric m WHERE m.device.id = :deviceId")
     int deleteByDeviceId(@Param("deviceId") Long deviceId);

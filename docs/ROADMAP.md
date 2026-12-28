@@ -241,6 +241,16 @@
   - Neon check by Stano (2026-12-22): no duplicate usernames, device names or machine hashes. device_token_hash, token_issued_at, device_details and device_detail_disks are missing (the services were suspended before tasks 94 and 95), V1 adds them. Unique constraints and foreign keys exist with Hibernate names, V1 recognizes them by column. metrics.ram was nullable on Neon, V1 makes it NOT NULL (pg_temp.ensure_not_null) and stops with a clear message if a metric without RAM exists
   - Neon has no metric with an empty ram (checked by Stano on 2026-12-22), so V1 and V2 can run there. Before the first deploy Stano creates a Neon branch as a backup
 - Agent tests on Windows, macOS and Linux (branch 92-tests-for-different-OS): the Agent job in azure-pipelines.yml is a matrix of ubuntu-latest, windows-latest and macos-latest, agent/check_machine_id.py then verifies that py-machineid reads a real machine ID on each of them
+- Frontend reloads a missing CSRF token before POST, PUT, PATCH and DELETE and removes the old token, username and role from localStorage at startup (Peter, PR 89)
+- Aggregated metrics for the 6H, 24H and 7D charts (branch 110_feature/aggregated-metrics):
+  - GET /api/devices/{id}/metrics/aggregated?range=6h|24h|7d, any signed-in user (VIEWER too)
+  - MetricRange: 6h in 1 minute buckets (360 points), 24h in 5 minute buckets (288), 7d in 30 minute buckets (336). The range is case-insensitive, an unknown range returns 400 with the allowed values
+  - PostgreSQL groups the metrics with date_bin (buckets start on round times) and returns count, avg, min and max of CPU, RAM, disk, latency and network in and out per bucket. Values are rounded to 2 decimals, a value no metric had (old metrics without network) stays null
+  - Response: deviceId, range, bucketSeconds, from, to and buckets ordered from the oldest. Minutes without metrics (device offline) have no bucket, the chart shows a gap
+  - Unknown device 404, device without metrics in the range returns an empty list
+  - A missing required query parameter now returns 400 "Parameter 'x' is required" instead of 500 (GlobalExceptionHandler)
+  - Measured on PostgreSQL 18 with 600 000 metrics (5 devices, 7 days every 5 s): the 7d query for one device takes about 120 ms and uses idx_metrics_device_timestamp
+  - Tests: MetricRangeTest, MetricAggregationIntegrationTest (buckets, average, minimum, maximum, window bounds, other devices, null network, empty result), MetricServiceTest (window, bucket, rounding), MetricControllerTest (400 for unknown or missing range, 404), ApiEdgeCasesIntegrationTest (end to end with the real database), ApiSecurityIntegrationTest matrix
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
@@ -248,7 +258,7 @@
 - Frontend (Peter): show the device details on the device detail page (GET /api/devices/{id}/details, uptime from bootTime, 404 means "no details yet")
 - More device data, OS specific: CPU temperature (Linux only), battery, CPU model and serial number (WMI on Windows, /sys/class/dmi on Linux), per-core CPU and swap as new metrics
 - Render: check that AUTH_COOKIE_SAME_SITE=None is set on the backend (the services were suspended when PR 79 was merged), because the frontend and the backend are on two different onrender.com sites. Safari blocks such third-party cookies, the long-term fix is one site for both (custom domain like app.example.com and api.example.com, then SameSite=Lax)
-- Frontend (Peter): when GET /api/auth/csrf fails (cold start on Render), load the token again and retry once on 403 "Missing or invalid CSRF token", and remove the old token, username and role from localStorage at startup
+- Frontend (Peter): unlock the 6H, 24H and 7D chart buttons and load them from GET /api/devices/{id}/metrics/aggregated?range=6h|24h|7d (draw avg as the line, max can show spikes, a missing bucket is a gap)
 - Frontend: page with blocked devices (GET /api/devices/blocked, Unblock button calls DELETE /api/devices/blocked/{id}), and the delete confirmation should say that an agent device will be blocked
 - Health endpoint (Spring Boot Actuator, only /actuator/health public) for the Render health check and a docker-compose healthcheck
 - Lock the device row during ingest and the offline check, so a metric arriving at the same moment cannot be overwritten by OFFLINE (it heals itself with the next metric today)
@@ -261,7 +271,7 @@
 - Predictive trend engine
 - Simulation mode: scripted incidents (a device going OFFLINE), "Simulated" badge in the UI
 - Deployment (Render, later Oracle Cloud or Azure) with environment variables
-- Neon (Stano): run the check queries for duplicate usernames and device names, create a Neon branch as a backup, then deploy the Flyway version
+- Neon (Stano): the check queries are done (2026-12-22, no duplicates, no metric without ram). Create a Neon branch as a backup, then resume the Render services to deploy the Flyway version and check the log for "Successfully applied 2 migrations"
 
 ## Ideas
 - (add new ideas here)

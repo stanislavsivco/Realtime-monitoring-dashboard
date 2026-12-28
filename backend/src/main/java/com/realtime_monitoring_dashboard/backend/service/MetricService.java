@@ -1,5 +1,6 @@
 package com.realtime_monitoring_dashboard.backend.service;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -13,9 +14,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.realtime_monitoring_dashboard.backend.dto.AggregatedMetricsDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
+import com.realtime_monitoring_dashboard.backend.dto.MetricBucketDTO;
 import com.realtime_monitoring_dashboard.backend.dto.MetricDTO;
+import com.realtime_monitoring_dashboard.backend.dto.MetricRange;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
@@ -23,6 +27,7 @@ import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.model.Metric;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
+import com.realtime_monitoring_dashboard.backend.repository.MetricBucketView;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -204,6 +209,28 @@ public class MetricService {
         return metricRepository.getMetricSummary(deviceId, start, end);
     }
 
+    public AggregatedMetricsDTO getAggregatedMetrics(Long deviceId, MetricRange range) {
+        requireDevice(deviceId);
+        LocalDateTime to = LocalDateTime.now();
+        LocalDateTime from = to.minus(range.getLength());
+        long bucketSeconds = range.getBucket().toSeconds();
+
+        List<MetricBucketDTO> buckets = metricRepository
+                .findAggregatedMetrics(deviceId, bucketSeconds + " seconds", from, to)
+                .stream()
+                .map(this::mapBucketToDTO)
+                .toList();
+
+        return AggregatedMetricsDTO.builder()
+                .deviceId(deviceId)
+                .range(range.getValue())
+                .bucketSeconds(bucketSeconds)
+                .from(toInstant(from))
+                .to(toInstant(to))
+                .buckets(buckets)
+                .build();
+    }
+
     private void requireDevice(Long deviceId) {
         if (!deviceRepository.existsById(deviceId)) {
             throw new ResourceNotFoundException("Device with ID " + deviceId + " does not exist");
@@ -220,7 +247,7 @@ public class MetricService {
         return MetricDTO.builder()
                 .id(metric.getId())
                 .deviceId(metric.getDevice().getId())
-                .timestamp(metric.getTimestamp().atZone(ZoneId.systemDefault()).toInstant())
+                .timestamp(toInstant(metric.getTimestamp()))
                 .disk(metric.getDisk())
                 .ram(metric.getRam())
                 .cpu(metric.getCpu())
@@ -228,6 +255,39 @@ public class MetricService {
                 .networkInMbps(metric.getNetworkInMbps())
                 .networkOutMbps(metric.getNetworkOutMbps())
                 .build();
+    }
+
+    private MetricBucketDTO mapBucketToDTO(MetricBucketView bucket) {
+        return MetricBucketDTO.builder()
+                .timestamp(toInstant(bucket.getBucketStart()))
+                .samples(bucket.getSamples())
+                .avgCpu(round2(bucket.getAvgCpu()))
+                .minCpu(round2(bucket.getMinCpu()))
+                .maxCpu(round2(bucket.getMaxCpu()))
+                .avgRam(round2(bucket.getAvgRam()))
+                .minRam(round2(bucket.getMinRam()))
+                .maxRam(round2(bucket.getMaxRam()))
+                .avgDisk(round2(bucket.getAvgDisk()))
+                .minDisk(round2(bucket.getMinDisk()))
+                .maxDisk(round2(bucket.getMaxDisk()))
+                .avgLatencyMs(round2(bucket.getAvgLatencyMs()))
+                .minLatencyMs(round2(bucket.getMinLatencyMs()))
+                .maxLatencyMs(round2(bucket.getMaxLatencyMs()))
+                .avgNetworkInMbps(round2(bucket.getAvgNetworkInMbps()))
+                .minNetworkInMbps(round2(bucket.getMinNetworkInMbps()))
+                .maxNetworkInMbps(round2(bucket.getMaxNetworkInMbps()))
+                .avgNetworkOutMbps(round2(bucket.getAvgNetworkOutMbps()))
+                .minNetworkOutMbps(round2(bucket.getMinNetworkOutMbps()))
+                .maxNetworkOutMbps(round2(bucket.getMaxNetworkOutMbps()))
+                .build();
+    }
+
+    private static Double round2(Double value) {
+        return value == null ? null : Math.round(value * 100.0) / 100.0;
+    }
+
+    private static Instant toInstant(LocalDateTime time) {
+        return time.atZone(ZoneId.systemDefault()).toInstant();
     }
 
     private DeviceDTO mapDeviceToDTO(Device device) {

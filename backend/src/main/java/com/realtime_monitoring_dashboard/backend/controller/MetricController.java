@@ -19,8 +19,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.realtime_monitoring_dashboard.backend.dto.AggregatedMetricsDTO;
 import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.MetricDTO;
+import com.realtime_monitoring_dashboard.backend.dto.MetricRange;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
 import com.realtime_monitoring_dashboard.backend.security.DeviceTokenFilter;
 import com.realtime_monitoring_dashboard.backend.service.MetricService;
@@ -50,6 +52,14 @@ public class MetricController {
     @GetMapping("/{id}/metrics/latest")
     public ResponseEntity<MetricDTO> getLatestMetric(@PathVariable @Positive Long id) {
         return ResponseEntity.ok(metricService.getLatestMetricByDeviceId(id));
+    }
+
+    @GetMapping("/{id}/metrics/aggregated")
+    public ResponseEntity<AggregatedMetricsDTO> getAggregatedMetrics(
+            @PathVariable @Positive Long id,
+            @RequestParam String range) {
+
+        return ResponseEntity.ok(metricService.getAggregatedMetrics(id, MetricRange.fromValue(range)));
     }
 
     @GetMapping("/{id}/analytics")
