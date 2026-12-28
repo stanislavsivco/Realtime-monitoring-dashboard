@@ -12,6 +12,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
@@ -41,18 +42,20 @@ public class MetricService {
     private final AlertService alertService;
     private final SimpMessagingTemplate messagingTemplate;
     private final DeviceStatusCalculator statusCalculator;
+    private final TransactionTemplate transactionTemplate;
 
     @Transactional
     public MetricDTO saveMetric(IngestMetricRequestDTO request) {
-        Device device = deviceRepository.findById(request.getDeviceId())
+        Device device = deviceRepository.findByIdForUpdate(request.getDeviceId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Device not found with id: " + request.getDeviceId()));
         return persistMetric(device, request);
     }
 
     @EventListener
+    @Transactional
     public void onThresholdUpdated(ThresholdUpdatedEvent event) {
-        Optional<Device> device = deviceRepository.findById(event.deviceId());
+        Optional<Device> device = deviceRepository.findByIdForUpdate(event.deviceId());
         if (device.isEmpty() || device.get().getStatus() == DeviceStatus.OFFLINE) {
             return;
         }
@@ -132,19 +135,24 @@ public class MetricService {
             }
 
             try {
-                checkDevice(device, threshold);
+                transactionTemplate.executeWithoutResult(status -> checkDevice(device.getId(), threshold));
             } catch (RuntimeException ex) {
                 log.error("Offline check failed for device {}", device.getId(), ex);
             }
         }
     }
 
-    private void checkDevice(Device device, LocalDateTime threshold) {
-        Optional<Metric> latest = metricRepository.findTopByDeviceIdOrderByTimestampDesc(device.getId());
+    private void checkDevice(Long deviceId, LocalDateTime threshold) {
+        Optional<Device> device = deviceRepository.findByIdForUpdate(deviceId);
+        if (device.isEmpty() || device.get().getStatus() == DeviceStatus.OFFLINE) {
+            return;
+        }
+
+        Optional<Metric> latest = metricRepository.findTopByDeviceIdOrderByTimestampDesc(deviceId);
         boolean isStale = latest.isEmpty() || latest.get().getTimestamp().isBefore(threshold);
 
         if (isStale) {
-            markOffline(device, latest.isPresent());
+            markOffline(device.get(), latest.isPresent());
         }
     }
 

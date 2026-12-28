@@ -5,15 +5,24 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.realtime_monitoring_dashboard.backend.model.Device;
 
+import jakarta.persistence.LockModeType;
+
 public interface DeviceRepository extends JpaRepository<Device, Long> {
     Optional<Device> findByName(String name);
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from Device d where d.id = :id")
+    Optional<Device> findByIdForUpdate(@Param("id") Long id);
 
     Optional<Device> findByMachineIdHash(String machineIdHash);
 
