@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -129,11 +130,35 @@ class ApiEdgeCasesIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/metrics", "/analytics"})
+    @ValueSource(strings = {"/metrics", "/analytics", "/metrics/aggregated?range=6h"})
     void missingDeviceReturns404(String suffix) throws Exception {
         mockMvc.perform(get("/api/devices/999999" + suffix).with(admin()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void aggregatedMetricsCountOnlyRecentMetricsOfTheRange() throws Exception {
+        LocalDateTime minuteStart = LocalDateTime.now().withSecond(0).withNano(0).minusMinutes(5);
+        metricRepository.save(metricAt(minuteStart.plusSeconds(10)));
+        metricRepository.save(metricAt(minuteStart.plusSeconds(20)));
+
+        mockMvc.perform(get(metricsPath() + "/aggregated").param("range", "6h").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.range").value("6h"))
+                .andExpect(jsonPath("$.bucketSeconds").value(60))
+                .andExpect(jsonPath("$.buckets.length()").value(1))
+                .andExpect(jsonPath("$.buckets[0].samples").value(2))
+                .andExpect(jsonPath("$.buckets[0].avgCpu").value(10.0))
+                .andExpect(jsonPath("$.buckets[0].timestamp")
+                        .value(minuteStart.atZone(ZoneId.systemDefault()).toInstant().toString()));
+    }
+
+    @Test
+    void aggregatedMetricsWithoutRangeReturn400() throws Exception {
+        mockMvc.perform(get(metricsPath() + "/aggregated").with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Parameter 'range' is required"));
     }
 
     @Test

@@ -37,8 +37,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
+import com.realtime_monitoring_dashboard.backend.dto.AggregatedMetricsDTO;
 import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
+import com.realtime_monitoring_dashboard.backend.dto.MetricBucketDTO;
 import com.realtime_monitoring_dashboard.backend.dto.MetricDTO;
+import com.realtime_monitoring_dashboard.backend.dto.MetricRange;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
 import com.realtime_monitoring_dashboard.backend.exception.GlobalExceptionHandler;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
@@ -134,6 +137,60 @@ class MetricControllerTest {
         mockMvc.perform(get("/api/devices/1/analytics"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.avgCpu").value(40.0));
+    }
+
+    @Test
+    void aggregatedMetricsReturnBucketsForTheRange() throws Exception {
+        AggregatedMetricsDTO aggregated = AggregatedMetricsDTO.builder()
+                .deviceId(1L).range("6h").bucketSeconds(60)
+                .from(Instant.parse("2026-09-01T06:00:00Z")).to(Instant.parse("2026-09-01T12:00:00Z"))
+                .buckets(List.of(MetricBucketDTO.builder()
+                        .timestamp(Instant.parse("2026-09-01T11:59:00Z")).samples(6).avgCpu(42.5).maxCpu(91.0).build()))
+                .build();
+        when(metricService.getAggregatedMetrics(1L, MetricRange.SIX_HOURS)).thenReturn(aggregated);
+
+        mockMvc.perform(get("/api/devices/1/metrics/aggregated").param("range", "6h"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.range").value("6h"))
+                .andExpect(jsonPath("$.bucketSeconds").value(60))
+                .andExpect(jsonPath("$.buckets[0].samples").value(6))
+                .andExpect(jsonPath("$.buckets[0].avgCpu").value(42.5))
+                .andExpect(jsonPath("$.buckets[0].maxCpu").value(91.0));
+    }
+
+    @Test
+    void aggregatedMetricsAcceptRangeInUpperCase() throws Exception {
+        mockMvc.perform(get("/api/devices/1/metrics/aggregated").param("range", "7D"))
+                .andExpect(status().isOk());
+
+        verify(metricService).getAggregatedMetrics(1L, MetricRange.SEVEN_DAYS);
+    }
+
+    @Test
+    void aggregatedMetricsRejectUnknownRange() throws Exception {
+        mockMvc.perform(get("/api/devices/1/metrics/aggregated").param("range", "1y"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("range must be one of 6h, 24h, 7d"));
+
+        verifyNoInteractions(metricService);
+    }
+
+    @Test
+    void aggregatedMetricsWithoutRangeReturns400() throws Exception {
+        mockMvc.perform(get("/api/devices/1/metrics/aggregated"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Parameter 'range' is required"));
+
+        verifyNoInteractions(metricService);
+    }
+
+    @Test
+    void aggregatedMetricsForMissingDeviceReturn404() throws Exception {
+        when(metricService.getAggregatedMetrics(99L, MetricRange.ONE_DAY))
+                .thenThrow(new ResourceNotFoundException("Device with ID 99 does not exist"));
+
+        mockMvc.perform(get("/api/devices/99/metrics/aggregated").param("range", "24h"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
