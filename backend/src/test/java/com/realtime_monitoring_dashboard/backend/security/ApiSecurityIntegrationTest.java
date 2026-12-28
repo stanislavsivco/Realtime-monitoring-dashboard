@@ -155,6 +155,7 @@ class ApiSecurityIntegrationTest {
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/details", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/metrics", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/metrics/latest", Access.AUTHENTICATED, null),
+            new Endpoint(HttpMethod.GET, "/api/devices/{id}/metrics/aggregated", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/analytics", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}/thresholds", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.PUT, "/api/devices/{id}/thresholds", Access.ADMIN, THRESHOLD_BODY),

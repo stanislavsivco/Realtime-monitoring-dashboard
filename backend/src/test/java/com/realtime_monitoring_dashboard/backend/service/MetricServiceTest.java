@@ -8,12 +8,14 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -36,9 +38,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.realtime_monitoring_dashboard.backend.dto.AggregatedMetricsDTO;
 import com.realtime_monitoring_dashboard.backend.dto.DeviceDTO;
 import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
+import com.realtime_monitoring_dashboard.backend.dto.MetricBucketDTO;
 import com.realtime_monitoring_dashboard.backend.dto.MetricDTO;
+import com.realtime_monitoring_dashboard.backend.dto.MetricRange;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
@@ -46,6 +51,7 @@ import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.model.Metric;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
+import com.realtime_monitoring_dashboard.backend.repository.MetricBucketView;
 import com.realtime_monitoring_dashboard.backend.repository.MetricRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -632,5 +638,56 @@ class MetricServiceTest {
 
         verify(metricRepository, never()).findTopByDeviceIdOrderByTimestampDesc(any());
         verify(deviceRepository, never()).save(any(Device.class));
+    }
+
+    @Test
+    void aggregatedMetricsThrowWhenDeviceDoesNotExist() {
+        when(deviceRepository.existsById(99L)).thenReturn(false);
+
+        assertThrows(ResourceNotFoundException.class, () -> metricService.getAggregatedMetrics(99L, MetricRange.SIX_HOURS));
+
+        verify(metricRepository, never()).findAggregatedMetrics(any(), any(), any(), any());
+    }
+
+    @Test
+    void aggregatedMetricsAskTheDatabaseForTheRangeWindowAndBucket() {
+        when(metricRepository.findAggregatedMetrics(eq(1L), anyString(), any(), any())).thenReturn(List.of());
+        LocalDateTime before = LocalDateTime.now();
+
+        AggregatedMetricsDTO result = metricService.getAggregatedMetrics(1L, MetricRange.ONE_DAY);
+
+        ArgumentCaptor<LocalDateTime> from = ArgumentCaptor.forClass(LocalDateTime.class);
+        ArgumentCaptor<LocalDateTime> to = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(metricRepository).findAggregatedMetrics(eq(1L), eq("300 seconds"), from.capture(), to.capture());
+        assertThat(to.getValue()).isAfterOrEqualTo(before).isBeforeOrEqualTo(LocalDateTime.now());
+        assertThat(from.getValue()).isEqualTo(to.getValue().minusHours(24));
+        assertThat(result.getDeviceId()).isEqualTo(1L);
+        assertThat(result.getRange()).isEqualTo("24h");
+        assertThat(result.getBucketSeconds()).isEqualTo(300L);
+        assertThat(result.getTo()).isEqualTo(to.getValue().atZone(ZoneId.systemDefault()).toInstant());
+        assertThat(result.getFrom()).isEqualTo(from.getValue().atZone(ZoneId.systemDefault()).toInstant());
+        assertThat(result.getBuckets()).isEmpty();
+    }
+
+    @Test
+    void aggregatedMetricsRoundValuesAndKeepMissingOnesEmpty() {
+        LocalDateTime start = LocalDateTime.of(2026, 10, 21, 12, 0);
+        MetricBucketView view = mock(MetricBucketView.class);
+        when(view.getBucketStart()).thenReturn(start);
+        when(view.getSamples()).thenReturn(3L);
+        when(view.getAvgCpu()).thenReturn(33.333333);
+        when(view.getMaxCpu()).thenReturn(80.0);
+        when(view.getAvgLatencyMs()).thenReturn(20.666666);
+        when(view.getAvgNetworkInMbps()).thenReturn(null);
+        when(metricRepository.findAggregatedMetrics(eq(1L), anyString(), any(), any())).thenReturn(List.of(view));
+
+        MetricBucketDTO bucket = metricService.getAggregatedMetrics(1L, MetricRange.SIX_HOURS).getBuckets().get(0);
+
+        assertThat(bucket.getTimestamp()).isEqualTo(start.atZone(ZoneId.systemDefault()).toInstant());
+        assertThat(bucket.getSamples()).isEqualTo(3L);
+        assertThat(bucket.getAvgCpu()).isEqualTo(33.33);
+        assertThat(bucket.getMaxCpu()).isEqualTo(80.0);
+        assertThat(bucket.getAvgLatencyMs()).isEqualTo(20.67);
+        assertThat(bucket.getAvgNetworkInMbps()).isNull();
     }
 }
