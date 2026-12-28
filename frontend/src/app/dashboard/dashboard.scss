@@ -759,3 +759,16 @@ main .dashboard-error {
         animation: none;
     }
 }
+
+
+.network-values {
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+.value-badge,
+.bar-value,
+.parameter-value,
+.net-value {
+    font-variant-numeric: tabular-nums;
+}

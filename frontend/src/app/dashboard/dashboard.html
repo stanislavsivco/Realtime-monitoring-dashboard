@@ -178,7 +178,7 @@
                     <span class="value-badge">{{ formatShownValue('cpu') }}</span>
                 </div>
                 <div class="big-chart">
-                    <canvas baseChart type="line" [data]="cpuChartData()" [options]="bigChartOptions"></canvas>
+                    <canvas baseChart type="line" [data]="cpuChartData()" [options]="bigChartOptions()"></canvas>
                 </div>
             </div>
 
@@ -191,7 +191,7 @@
                     <div class="radar-box">
                         <div class="radar-chart">
                             <canvas baseChart type="radar" [data]="radarChartData()"
-                                [options]="radarChartOptions"></canvas>
+                                [options]="radarChartOptions()"></canvas>
                         </div>
                         <div class="legend">
                             <span><span class="legend-line now"></span> Now</span>
@@ -255,7 +255,7 @@
                     }
                 </div>
                 <div class="small-chart">
-                    <canvas baseChart type="line" [data]="ramChartData()" [options]="smallChartOptions"></canvas>
+                    <canvas baseChart type="line" [data]="ramChartData()" [options]="smallChartOptions()"></canvas>
                 </div>
             </div>
 
@@ -271,21 +271,22 @@
                     }
                 </div>
                 <div class="small-chart">
-                    <canvas baseChart type="line" [data]="diskChartData()" [options]="smallChartOptions"></canvas>
+                    <canvas baseChart type="line" [data]="diskChartData()" [options]="smallChartOptions()"></canvas>
                 </div>
             </div>
 
             <div class="parameter-graph card">
                 <h3 class="parameter-title"><i class="bi bi-arrow-left-right net-in-text" aria-hidden="true"></i>
                     Network (Mbps)</h3>
-                <div class="parameter-values">
+                <div class="parameter-values network-values">
                     <span class="net-value"><i class="bi bi-arrow-down net-in-text" aria-hidden="true"></i> {{
                         formatShownValue('networkIn') }}</span>
                     <span class="net-value"><i class="bi bi-arrow-up net-out-text" aria-hidden="true"></i> {{
                         formatShownValue('networkOut') }}</span>
                 </div>
                 <div class="small-chart">
-                    <canvas baseChart type="line" [data]="networkChartData()" [options]="networkChartOptions"></canvas>
+                    <canvas baseChart type="line" [data]="networkChartData()"
+                        [options]="networkChartOptions()"></canvas>
                 </div>
             </div>
 
@@ -300,7 +301,7 @@
                     }
                 </div>
                 <div class="small-chart">
-                    <canvas baseChart type="line" [data]="pingChartData()" [options]="pingChartOptions"></canvas>
+                    <canvas baseChart type="line" [data]="pingChartData()" [options]="pingChartOptions()"></canvas>
                 </div>
             </div>
         </div>

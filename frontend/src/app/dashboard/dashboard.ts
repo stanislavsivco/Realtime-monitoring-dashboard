@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, effect, signal } from '@angular/core';
 import { Subscription, interval } from 'rxjs';
 import { Chart, ChartConfiguration, ChartData, ChartDataset } from 'chart.js';
 import { BaseChartDirective, provideCharts, withDefaultRegisterables } from 'ng2-charts';
@@ -7,6 +7,7 @@ import { WebsocketService } from '../services/websocket.service';
 import { DeviceService, DeviceDTO } from '../services/device.service';
 import { ThresholdService, ThresholdDTO } from '../services/threshold.service';
 import { getErrorMessage } from '../services/error-message';
+import { ThemeService } from '../services/theme.service';
 
 type LineData = ChartData<'line', (number | null)[], string>;
 type RadarData = ChartData<'radar', number[], string>;
@@ -104,11 +105,30 @@ export class Dashboard implements OnInit, OnDestroy {
     fill: false
   };
 
-  bigChartOptions = this.lineOptions(100, '%', 7);
-  smallChartOptions = this.lineOptions(100, '%', 3);
-  networkChartOptions = this.lineOptions(10, '', 3);
-  pingChartOptions = this.lineOptions(10, '', 3);
-  radarChartOptions = this.radarOptions();
+  bigChartOptions = computed(() => {
+    this.themeService.theme();
+    return this.lineOptions(100, '%', 7);
+  });
+
+  smallChartOptions = computed(() => {
+    this.themeService.theme();
+    return this.lineOptions(100, '%', 3);
+  });
+
+  networkChartOptions = computed(() => {
+    this.themeService.theme();
+    return this.lineOptions(10, '', 3);
+  });
+
+  pingChartOptions = computed(() => {
+    this.themeService.theme();
+    return this.lineOptions(10, '', 3);
+  });
+
+  radarChartOptions = computed(() => {
+    this.themeService.theme();
+    return this.radarOptions();
+  });
 
   visibleDevices = computed(() => {
     const result: DeviceDTO[] = [];
@@ -178,9 +198,13 @@ export class Dashboard implements OnInit, OnDestroy {
   });
 
   constructor(private metricService: MetricService, private websocketService: WebsocketService, private deviceService: DeviceService,
-    private thresholdService: ThresholdService) {
+    private thresholdService: ThresholdService, private themeService: ThemeService) {
     this.setChartDefaults();
     this.networkOutDataset.borderDash = [6, 4];
+    effect(() => {
+      this.themeService.theme();
+      this.updateChartColors();
+    });
   }
 
   ngOnInit(): void {
@@ -855,6 +879,7 @@ export class Dashboard implements OnInit, OnDestroy {
             display: false
           },
           ticks: {
+            color: this.cssColor('--text-muted'),
             maxRotation: 0,
             autoSkip: true,
             maxTicksLimit: timeLabels
@@ -870,6 +895,7 @@ export class Dashboard implements OnInit, OnDestroy {
             color: this.cssColor('--border-light')
           },
           ticks: {
+            color: this.cssColor('--text-muted'),
             maxTicksLimit: 6,
             callback: (value) => {
               return value + unit;
@@ -922,6 +948,37 @@ export class Dashboard implements OnInit, OnDestroy {
         }
       }
     };
+  }
+
+  private updateChartColors(): void {
+    this.accentColor = this.cssColor('--accent');
+    this.cpuColor = this.cssColor('--cpu-color');
+    this.ramColor = this.cssColor('--ram-color');
+    this.diskColor = this.cssColor('--disk-color');
+    this.netInColor = this.cssColor('--net-in-color');
+    this.netOutColor = this.cssColor('--net-out-color');
+    this.pingColor = this.cssColor('--ping-color');
+    this.warningColor = this.cssColor('--warning');
+    this.offlineColor = this.cssColor('--offline');
+    this.setLineColor(this.cpuDataset, this.cpuColor);
+    this.setLineColor(this.ramDataset, this.ramColor);
+    this.setLineColor(this.diskDataset, this.diskColor);
+    this.setLineColor(this.pingDataset, this.pingColor);
+    this.setLineColor(this.networkInDataset, this.netInColor);
+    this.setLineColor(this.networkOutDataset, this.netOutColor);
+    this.cpuLimitDataset.borderColor = this.warningColor;
+    this.ramLimitDataset.borderColor = this.warningColor;
+    this.diskLimitDataset.borderColor = this.warningColor;
+    this.radarNowDataset.borderColor = this.accentColor;
+    this.radarNowDataset.backgroundColor = this.accentColor + '26';
+    this.radarNowDataset.pointBackgroundColor = this.accentColor;
+    this.radarHourAgoDataset.borderColor = this.offlineColor;
+    this.radarLimitDataset.borderColor = this.warningColor;
+  }
+
+  private setLineColor(dataset: LineDataset, color: string): void {
+    dataset.borderColor = color;
+    dataset.backgroundColor = color + '26';
   }
 
   private setChartDefaults(): void {

@@ -4,12 +4,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { BaseChartDirective } from 'ng2-charts';
 import { Subject } from 'rxjs';
-
 import { Dashboard } from './dashboard';
 import { DeviceDTO } from '../services/device.service';
 import { MetricDTO } from '../services/metric.service';
 import { ThresholdDTO } from '../services/threshold.service';
 import { WebsocketService } from '../services/websocket.service';
+import { ThemeService } from '../services/theme.service';
 
 const DEVICES_URL = 'http://localhost:8080/api/devices';
 
@@ -324,6 +324,21 @@ describe('Dashboard', () => {
     loadDevices([]);
 
     expect(component.isLoading()).toBe(false);
+  });
+
+  it('reads the chart colors again when the theme changes', () => {
+    loadDevices([]);
+    const optionsBefore = component.bigChartOptions();
+    document.documentElement.style.setProperty('--cpu-color', '#111111');
+
+    TestBed.inject(ThemeService).setTheme('dark');
+    fixture.detectChanges();
+
+    expect(component.cpuChartData().datasets[0].borderColor).toBe('#111111');
+    expect(component.bigChartOptions()).not.toBe(optionsBefore);
+    document.documentElement.style.removeProperty('--cpu-color');
+    document.documentElement.removeAttribute('data-theme');
+    localStorage.clear();
   });
 
   it('adds a device announced over the websocket and selects it', () => {

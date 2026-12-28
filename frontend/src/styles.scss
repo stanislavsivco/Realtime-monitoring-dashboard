@@ -38,6 +38,45 @@
   --crit: #dc2626;
 }
 
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --accent: #e1115e;
+  --accent-soft: #3a1630;
+  --accent-text: #b20d4c;
+
+  --bg: #101223;
+  --surface: #181a2e;
+  --surface-alt: #21243b;
+  --border: #2c2f4a;
+  --border-light: #24273f;
+  --border-strong: #707899;
+
+  --text: #e8eaf4;
+  --text-muted: #a3a9c2;
+  --text-faint: #7d84a0;
+
+  --ok: #34d27f;
+  --ok-soft: #153a29;
+  --warning: #ffb02e;
+  --warning-soft: #3d2e12;
+  --critical: #ff4d5e;
+  --critical-soft: #3d1a22;
+  --offline: #8b93a8;
+  --offline-soft: #262a3f;
+
+  --cpu-color: #ff2e88;
+  --ram-color: #a78bfa;
+  --disk-color: #60a5fa;
+  --net-in-color: #22d3ee;
+  --net-out-color: #94a3b8;
+  --ping-color: #e2e8f0;
+  --temp-color: #fb923c;
+
+  --warn: #ffb02e;
+  --crit: #ff4d5e;
+}
+
 html {
   height: 100%;
   @include mat.theme((color: (primary: mat.$magenta-palette,
@@ -55,4 +94,8 @@ body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
   margin: 0;
   height: 100%;
+}
+
+[data-theme="dark"] body {
+  color-scheme: dark;
 }

@@ -8,17 +8,23 @@
     </div>
 
     <div class="header-buttons">
-        <a class="header-btn" routerLink="/dashboard" routerLinkActive="active"><i class="bi bi-house-door-fill" aria-hidden="true"></i> Dashboard</a>
-        <a class="header-btn" routerLink="/alerts" routerLinkActive="active"><i class="bi bi-bell-fill" aria-hidden="true"></i> Alerts</a>
+        <a class="header-btn" routerLink="/dashboard" routerLinkActive="active"><i class="bi bi-house-door-fill"
+                aria-hidden="true"></i> Dashboard</a>
+        <a class="header-btn" routerLink="/alerts" routerLinkActive="active"><i class="bi bi-bell-fill"
+                aria-hidden="true"></i> Alerts</a>
         @if (isAdmin()) {
-        <a class="header-btn" routerLink="/devices" routerLinkActive="active"><i class="bi bi-hdd-stack-fill" aria-hidden="true"></i> Devices</a>
+        <a class="header-btn" routerLink="/devices" routerLinkActive="active"><i class="bi bi-hdd-stack-fill"
+                aria-hidden="true"></i> Devices</a>
         }
     </div>
 
     <div class="header-right">
         <div class="theme-toggle" role="group" aria-label="Theme">
-            <button class="theme-option light" type="button" aria-label="Light theme" aria-pressed="true"><i class="bi bi-sun-fill" aria-hidden="true"></i></button>
-            <button class="theme-option dark" type="button" aria-label="Dark theme" aria-pressed="false"><i class="bi bi-moon-fill" aria-hidden="true"></i></button>
+            <button class="theme-option light" type="button" aria-label="Light theme"
+                [attr.aria-pressed]="!isDarkTheme()" (click)="selectTheme('light')"><i class="bi bi-sun-fill"
+                    aria-hidden="true"></i></button>
+            <button class="theme-option dark" type="button" aria-label="Dark theme" [attr.aria-pressed]="isDarkTheme()"
+                (click)="selectTheme('dark')"><i class="bi bi-moon-fill" aria-hidden="true"></i></button>
         </div>
 
         <div class="header-divider"></div>
@@ -31,6 +37,7 @@
             </span>
         </div>
 
-        <button class="logout-btn" type="button" (click)="logout()"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sign out</button>
+        <button class="logout-btn" type="button" (click)="logout()"><i class="bi bi-box-arrow-right"
+                aria-hidden="true"></i> Sign out</button>
     </div>
 </nav>

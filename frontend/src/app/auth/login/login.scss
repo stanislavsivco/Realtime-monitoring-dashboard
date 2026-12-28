@@ -4,7 +4,7 @@
 
 .login-page {
     display: flex;
-    background-color: #ffffff;
+    background-color: var(--surface);
     min-height: 100vh;
     align-items: center;
     justify-content: center;
@@ -55,7 +55,7 @@
 }
 
 .login-error {
-    color: #dc2626;
+    color: var(--crit);
     font-size: 0.85rem;
     margin-bottom: 16px;
 }
