@@ -5,6 +5,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { routes } from './app.routes';
 import { authInterceptor } from './services/auth.interceptor';
 import { AuthService } from './services/auth.service';
+import { ThemeService } from './services/theme.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -15,6 +16,7 @@ export const appConfig: ApplicationConfig = {
       const authService = inject(AuthService);
       authService.clearOldStorage();
       authService.loadCsrfToken();
+      inject(ThemeService).loadTheme();
     })
   ]
 };

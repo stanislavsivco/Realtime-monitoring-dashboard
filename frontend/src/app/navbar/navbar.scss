@@ -95,17 +95,14 @@
     font-size: 15px;
     cursor: pointer;
     font-family: inherit;
+    color: var(--text-muted);
+    background: transparent;
     transition: background 0.2s, color 0.2s;
 }
 
-.theme-option.light {
-    color: var(--text);
-    background: var(--surface);
-}
-
-.theme-option.dark {
-    background: var(--text);
+.theme-option[aria-pressed="true"] {
     color: #ffffff;
+    background: var(--accent);
 }
 
 .theme-option:hover {
