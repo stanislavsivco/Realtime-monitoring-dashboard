@@ -24,10 +24,12 @@ public interface AlertRepository extends JpaRepository<Alert, Long> {
     @EntityGraph(attributePaths = "device")
     @Query ("SELECT a FROM Alert a WHERE " +
     "(:resolved IS NULL OR a.resolved = :resolved) AND " +
-    "(:severity IS NULL OR a.severity = :severity)")
+    "(:severity IS NULL OR a.severity = :severity) AND " +
+    "(:deviceId IS NULL OR a.device.id = :deviceId)")
     Page<Alert> findAlertsFiltered(
     @Param ("resolved") Boolean resolved,
     @Param ("severity") AlertSeverity severity,
+    @Param ("deviceId") Long deviceId,
     Pageable pageable
     );
 

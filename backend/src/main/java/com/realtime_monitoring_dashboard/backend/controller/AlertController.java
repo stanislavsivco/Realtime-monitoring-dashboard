@@ -28,9 +28,11 @@ public class AlertController {
 
             @RequestParam(required = false) AlertSeverity severity,
 
+            @RequestParam(required = false) @Positive Long deviceId,
+
             @PageableDefault(size = 15, sort = "timestamp", direction = Sort.Direction.DESC) Pageable pageable) {
 
-        return ResponseEntity.ok(alertService.getAlertsPaged(resolved, severity, pageable));
+        return ResponseEntity.ok(alertService.getAlertsPaged(resolved, severity, deviceId, pageable));
     }
 
     @PreAuthorize("hasRole('ADMIN')")

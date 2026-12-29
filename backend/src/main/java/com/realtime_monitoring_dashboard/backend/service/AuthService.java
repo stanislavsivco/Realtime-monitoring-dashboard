@@ -1,9 +1,11 @@
 package com.realtime_monitoring_dashboard.backend.service;
 
 import com.realtime_monitoring_dashboard.backend.dto.AuthResponseDTO;
+import com.realtime_monitoring_dashboard.backend.dto.ChangePasswordRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.InvalidPasswordChangeException;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.exception.UsernameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.model.Role;
@@ -64,6 +66,23 @@ public class AuthService {
     @Transactional
     public void logout(String username) {
         userRepository.incrementTokenVersion(username);
+    }
+
+    @Transactional
+    public AuthSession changePassword(String username, ChangePasswordRequestDTO request) {
+        User user = userRepository.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            throw new InvalidPasswordChangeException("Current password is incorrect");
+        }
+        if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
+            throw new InvalidPasswordChangeException("New password must be different from the current password");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setTokenVersion(user.getTokenVersion() + 1);
+        return buildSession(user);
     }
 
     public CurrentUserDTO currentUser(String username) {
