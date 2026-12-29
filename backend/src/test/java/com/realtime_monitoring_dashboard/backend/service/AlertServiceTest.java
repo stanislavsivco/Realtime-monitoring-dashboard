@@ -33,6 +33,7 @@ import com.realtime_monitoring_dashboard.backend.model.Alert;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.repository.AlertRepository;
+import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -40,6 +41,8 @@ class AlertServiceTest {
 
     @Mock
     private AlertRepository alertRepository;
+    @Mock
+    private DeviceRepository deviceRepository;
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
@@ -124,9 +127,9 @@ class AlertServiceTest {
     @Test
     void pagedAlertsAreMappedToDtos() {
         Pageable pageable = PageRequest.of(0, 15);
-        when(alertRepository.findAlertsFiltered(null, null, pageable)).thenReturn(new PageImpl<>(List.of(alert(7L))));
+        when(alertRepository.findAlertsFiltered(null, null, null, pageable)).thenReturn(new PageImpl<>(List.of(alert(7L))));
 
-        List<AlertDTO> result = alertService.getAlertsPaged(null, null, pageable).getContent();
+        List<AlertDTO> result = alertService.getAlertsPaged(null, null, null, pageable).getContent();
 
         assertThat(result).hasSize(1);
         AlertDTO dto = result.get(0);
@@ -213,11 +216,43 @@ class AlertServiceTest {
     void getAlertsPagedMapsPageContent() {
         Pageable pageable = PageRequest.of(0, 10);
         Page<Alert> page = new PageImpl<>(List.of(alert(3L)), pageable, 1);
-        when(alertRepository.findAlertsFiltered(Boolean.FALSE, AlertSeverity.CRITICAL, pageable)).thenReturn(page);
+        when(alertRepository.findAlertsFiltered(Boolean.FALSE, AlertSeverity.CRITICAL, null, pageable)).thenReturn(page);
 
-        Page<AlertDTO> result = alertService.getAlertsPaged(Boolean.FALSE, AlertSeverity.CRITICAL, pageable);
+        Page<AlertDTO> result = alertService.getAlertsPaged(Boolean.FALSE, AlertSeverity.CRITICAL, null, pageable);
 
         assertThat(result.getTotalElements()).isEqualTo(1);
         assertThat(result.getContent().get(0).getId()).isEqualTo(3L);
+    }
+
+    @Test
+    void alertsOfOneDeviceAreFilteredByItsId() {
+        Pageable pageable = PageRequest.of(0, 10);
+        when(deviceRepository.existsById(1L)).thenReturn(true);
+        when(alertRepository.findAlertsFiltered(null, null, 1L, pageable))
+                .thenReturn(new PageImpl<>(List.of(alert(4L)), pageable, 1));
+
+        Page<AlertDTO> result = alertService.getAlertsPaged(null, null, 1L, pageable);
+
+        assertThat(result.getContent()).extracting(AlertDTO::getId).containsExactly(4L);
+    }
+
+    @Test
+    void alertsOfUnknownDeviceThrowNotFound() {
+        when(deviceRepository.existsById(99L)).thenReturn(false);
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> alertService.getAlertsPaged(null, null, 99L, PageRequest.of(0, 10)));
+
+        verify(alertRepository, never()).findAlertsFiltered(any(), any(), any(), any());
+    }
+
+    @Test
+    void alertsWithoutDeviceFilterDoNotLookUpDevices() {
+        Pageable pageable = PageRequest.of(0, 10);
+        when(alertRepository.findAlertsFiltered(null, null, null, pageable)).thenReturn(new PageImpl<>(List.of()));
+
+        alertService.getAlertsPaged(null, null, null, pageable);
+
+        verify(deviceRepository, never()).existsById(any());
     }
 }

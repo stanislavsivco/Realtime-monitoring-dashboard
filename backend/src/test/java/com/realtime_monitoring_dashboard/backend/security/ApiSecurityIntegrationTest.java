@@ -98,6 +98,9 @@ class ApiSecurityIntegrationTest {
             {"cpuWarning": 70, "cpuCritical": 90, "ramWarning": 70, "ramCritical": 90,
              "diskWarning": 70, "diskCritical": 90, "latencyWarningMs": 100, "latencyCriticalMs": 200}
             """;
+    private static final String PASSWORD_BODY = """
+            {"currentPassword": "old-password-1", "newPassword": "new-password-2"}
+            """;
     private static final String ROLE_BODY = """
             {"role": "VIEWER"}
             """;
@@ -140,6 +143,7 @@ class ApiSecurityIntegrationTest {
             new Endpoint(HttpMethod.POST, "/api/auth/register", Access.PUBLIC, REGISTER_BODY),
             new Endpoint(HttpMethod.POST, "/api/auth/logout", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/auth/me", Access.AUTHENTICATED, null),
+            new Endpoint(HttpMethod.PUT, "/api/auth/password", Access.AUTHENTICATED, PASSWORD_BODY),
             new Endpoint(HttpMethod.GET, "/api/auth/csrf", Access.PUBLIC, null),
             new Endpoint(HttpMethod.GET, "/api/devices", Access.AUTHENTICATED, null),
             new Endpoint(HttpMethod.GET, "/api/devices/{id}", Access.AUTHENTICATED, null),

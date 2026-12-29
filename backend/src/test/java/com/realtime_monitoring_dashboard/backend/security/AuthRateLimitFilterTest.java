@@ -150,4 +150,22 @@ class AuthRateLimitFilterTest {
             assertThat(fail("POST", path, "1.1.1.1").getStatus()).isEqualTo(401);
         }
     }
+
+    @Test
+    void failedPasswordChangesShareTheLoginLimit() throws Exception {
+        fail("PUT", "/api/auth/password", "4.4.4.4");
+        fail("PUT", "/api/auth/password", "4.4.4.4");
+
+        assertThat(fail("PUT", "/api/auth/password", "4.4.4.4").getStatus()).isEqualTo(429);
+        assertThat(fail("POST", "/api/auth/login", "4.4.4.4").getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    void successfulPasswordChangesDoNotCount() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            assertThat(succeed("PUT", "/api/auth/password", "5.5.5.5").getStatus()).isEqualTo(200);
+        }
+
+        assertThat(fail("POST", "/api/auth/login", "5.5.5.5").getStatus()).isEqualTo(401);
+    }
 }

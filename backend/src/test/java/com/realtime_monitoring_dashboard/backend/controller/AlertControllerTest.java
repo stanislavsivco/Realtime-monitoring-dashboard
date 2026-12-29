@@ -17,6 +17,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -66,24 +68,24 @@ class AlertControllerTest {
 
     @Test
     void getAlertsPassesFiltersAndReturnsPage() throws Exception {
-        when(alertService.getAlertsPaged(any(), any(), any(Pageable.class)))
+        when(alertService.getAlertsPaged(any(), any(), any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(alertDto(false, false)), PageRequest.of(0, 15), 1));
 
         mockMvc.perform(get("/api/alerts").param("resolved", "false").param("severity", "CRITICAL"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].deviceName").value("Server-1"));
 
-        verify(alertService).getAlertsPaged(eq(Boolean.FALSE), eq(AlertSeverity.CRITICAL), any(Pageable.class));
+        verify(alertService).getAlertsPaged(eq(Boolean.FALSE), eq(AlertSeverity.CRITICAL), isNull(), any(Pageable.class));
     }
 
     @Test
     void getAlertsWithoutFiltersPassesNulls() throws Exception {
-                when(alertService.getAlertsPaged(any(), any(), any(Pageable.class)))
+                when(alertService.getAlertsPaged(any(), any(), any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 15), 0));
 
         mockMvc.perform(get("/api/alerts")).andExpect(status().isOk());
 
-        verify(alertService).getAlertsPaged(isNull(), isNull(), any(Pageable.class));
+        verify(alertService).getAlertsPaged(isNull(), isNull(), isNull(), any(Pageable.class));
     }
 
     @Test
@@ -127,6 +129,36 @@ class AlertControllerTest {
                 .thenThrow(new ResourceNotFoundException("Alert with ID 99 does not exist"));
 
         mockMvc.perform(patch("/api/alerts/99/resolve"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getAlertsPassesDeviceFilter() throws Exception {
+        when(alertService.getAlertsPaged(any(), any(), any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(alertDto(false, false)), PageRequest.of(0, 15), 1));
+
+        mockMvc.perform(get("/api/alerts").param("deviceId", "2").param("resolved", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].deviceId").value(2));
+
+        verify(alertService).getAlertsPaged(eq(Boolean.FALSE), isNull(), eq(2L), any(Pageable.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "1.5"})
+    void getAlertsWithDeviceIdThatIsNotANumberReturns400(String deviceId) throws Exception {
+        mockMvc.perform(get("/api/alerts").param("deviceId", deviceId))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(alertService);
+    }
+
+    @Test
+    void getAlertsOfUnknownDeviceReturns404() throws Exception {
+        when(alertService.getAlertsPaged(any(), any(), eq(99L), any(Pageable.class)))
+                .thenThrow(new ResourceNotFoundException("Device with ID 99 does not exist"));
+
+        mockMvc.perform(get("/api/alerts").param("deviceId", "99"))
                 .andExpect(status().isNotFound());
     }
 }

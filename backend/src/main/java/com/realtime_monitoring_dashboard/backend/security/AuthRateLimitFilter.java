@@ -18,14 +18,16 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     static final String LOGIN_PATH = "/api/auth/login";
     static final String REGISTER_PATH = "/api/auth/register";
+    static final String PASSWORD_PATH = "/api/auth/password";
 
-    private static final Set<String> SUCCESS_IS_FREE = Set.of(LOGIN_PATH);
+    private static final Set<String> SUCCESS_IS_FREE = Set.of(LOGIN_PATH, PASSWORD_PATH);
+    private static final Set<String> LIMITED_METHODS = Set.of(HttpMethod.POST.name(), HttpMethod.PUT.name());
 
     private final Map<String, RateLimiter> limiters;
     private final SecurityErrorWriter errorWriter;
 
     public AuthRateLimitFilter(RateLimiter loginLimiter, RateLimiter registerLimiter, SecurityErrorWriter errorWriter) {
-        this.limiters = Map.of(LOGIN_PATH, loginLimiter, REGISTER_PATH, registerLimiter);
+        this.limiters = Map.of(LOGIN_PATH, loginLimiter, REGISTER_PATH, registerLimiter, PASSWORD_PATH, loginLimiter);
         this.errorWriter = errorWriter;
     }
 
@@ -35,7 +37,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
         String path = AgentApiKeyFilter.applicationPath(request);
         RateLimiter limiter = limiters.get(path);
-        if (limiter == null || !HttpMethod.POST.matches(request.getMethod())) {
+        if (limiter == null || !LIMITED_METHODS.contains(request.getMethod())) {
             filterChain.doFilter(request, response);
             return;
         }
