@@ -31,6 +31,7 @@ import com.realtime_monitoring_dashboard.backend.dto.AlertDTO;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.model.Alert;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
+import com.realtime_monitoring_dashboard.backend.model.AlertType;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.repository.AlertRepository;
 
@@ -59,7 +60,7 @@ class AlertServiceTest {
     void createAlertTruncatesMessageThatDoesNotFitTheColumn() {
         when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        alertService.createAlert(device(), AlertSeverity.CRITICAL, "x".repeat(400));
+        alertService.createAlert(device(), AlertType.LOAD, AlertSeverity.CRITICAL, "x".repeat(400));
 
         ArgumentCaptor<Alert> captor = ArgumentCaptor.forClass(Alert.class);
         verify(alertRepository).save(captor.capture());
@@ -71,7 +72,7 @@ class AlertServiceTest {
         Device device = device();
         when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        alertService.createAlert(device, AlertSeverity.WARNING, "Disk almost full");
+        alertService.createAlert(device, AlertType.LOAD, AlertSeverity.WARNING, "Disk almost full");
 
         ArgumentCaptor<Alert> captor = ArgumentCaptor.forClass(Alert.class);
         verify(alertRepository).save(captor.capture());
@@ -89,7 +90,7 @@ class AlertServiceTest {
         Device device = device();
         when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        alertService.createAlert(device, AlertSeverity.CRITICAL, "CPU too high");
+        alertService.createAlert(device, AlertType.LOAD, AlertSeverity.CRITICAL, "CPU too high");
 
         ArgumentCaptor<AlertDTO> captor = ArgumentCaptor.forClass(AlertDTO.class);
         verify(messagingTemplate).convertAndSend(eq("/topic/alerts"), captor.capture());
@@ -101,9 +102,9 @@ class AlertServiceTest {
     @Test
     void createAlertSkipsWhenActiveAlertWithSameSeverityExists() {
         Device device = device();
-        when(alertRepository.existsByDeviceIdAndSeverityAndResolvedFalse(1L, AlertSeverity.CRITICAL)).thenReturn(true);
+        when(alertRepository.existsByDeviceIdAndTypeAndSeverityAndResolvedFalse(1L, AlertType.LOAD, AlertSeverity.CRITICAL)).thenReturn(true);
 
-        alertService.createAlert(device, AlertSeverity.CRITICAL, "CPU too high");
+        alertService.createAlert(device, AlertType.LOAD, AlertSeverity.CRITICAL, "CPU too high");
 
         verify(alertRepository, never()).save(any(Alert.class));
         verify(messagingTemplate, never()).convertAndSend(eq("/topic/alerts"), any(AlertDTO.class));
@@ -112,10 +113,10 @@ class AlertServiceTest {
     @Test
     void createAlertCreatesNewAlertWhenOnlyDifferentSeverityIsActive() {
         Device device = device();
-        when(alertRepository.existsByDeviceIdAndSeverityAndResolvedFalse(1L, AlertSeverity.WARNING)).thenReturn(true);
+        when(alertRepository.existsByDeviceIdAndTypeAndSeverityAndResolvedFalse(1L, AlertType.LOAD, AlertSeverity.WARNING)).thenReturn(true);
         when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        alertService.createAlert(device, AlertSeverity.CRITICAL, "CPU too high");
+        alertService.createAlert(device, AlertType.LOAD, AlertSeverity.CRITICAL, "CPU too high");
 
         verify(alertRepository).save(any(Alert.class));
         verify(messagingTemplate).convertAndSend(eq("/topic/alerts"), any(AlertDTO.class));
@@ -186,7 +187,7 @@ class AlertServiceTest {
 
     @Test
     void resolveActiveAlertsForDeviceDoesNothingWhenNoActiveAlerts() {
-        when(alertRepository.findByDeviceIdAndResolvedFalse(1L)).thenReturn(List.of());
+        when(alertRepository.findByDeviceIdAndResolvedFalseAndTypeIn(1L, AlertService.STATUS_ALERT_TYPES)).thenReturn(List.of());
 
         alertService.resolveActiveAlertsForDevice(device());
 
@@ -198,7 +199,7 @@ class AlertServiceTest {
     void resolveActiveAlertsForDeviceResolvesAndBroadcastsEach() {
         Alert first = alert(1L);
         Alert second = alert(2L);
-        when(alertRepository.findByDeviceIdAndResolvedFalse(1L)).thenReturn(List.of(first, second));
+        when(alertRepository.findByDeviceIdAndResolvedFalseAndTypeIn(1L, AlertService.STATUS_ALERT_TYPES)).thenReturn(List.of(first, second));
         when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
 
         alertService.resolveActiveAlertsForDevice(device());
@@ -219,5 +220,42 @@ class AlertServiceTest {
 
         assertThat(result.getTotalElements()).isEqualTo(1);
         assertThat(result.getContent().get(0).getId()).isEqualTo(3L);
+    }
+
+    @Test
+    void openAlertOfAnotherTypeDoesNotBlockANewOne() {
+        Device device = device();
+        when(alertRepository.existsByDeviceIdAndTypeAndSeverityAndResolvedFalse(1L, AlertType.LOAD, AlertSeverity.WARNING))
+                .thenReturn(true);
+        when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        alertService.createAlert(device, AlertType.DISK_TREND, AlertSeverity.WARNING, "Disk will be full");
+
+        ArgumentCaptor<Alert> captor = ArgumentCaptor.forClass(Alert.class);
+        verify(alertRepository).save(captor.capture());
+        assertThat(captor.getValue().getType()).isEqualTo(AlertType.DISK_TREND);
+    }
+
+    @Test
+    void statusChangeResolvesOnlyLoadAndOfflineAlerts() {
+        alertService.resolveActiveAlertsForDevice(device());
+
+        verify(alertRepository).findByDeviceIdAndResolvedFalseAndTypeIn(1L, List.of(AlertType.LOAD, AlertType.OFFLINE));
+    }
+
+    @Test
+    void trendAlertsAreResolvedByTheirOwnType() {
+        Alert trend = alert(9L);
+        trend.setType(AlertType.RAM_TREND);
+        when(alertRepository.findByDeviceIdAndResolvedFalseAndTypeIn(1L, List.of(AlertType.RAM_TREND)))
+                .thenReturn(List.of(trend));
+        when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        alertService.resolveActiveAlerts(device(), AlertType.RAM_TREND);
+
+        assertThat(trend.isResolved()).isTrue();
+        ArgumentCaptor<AlertDTO> sent = ArgumentCaptor.forClass(AlertDTO.class);
+        verify(messagingTemplate).convertAndSend(eq("/topic/alerts"), sent.capture());
+        assertThat(sent.getValue().getType()).isEqualTo(AlertType.RAM_TREND);
     }
 }

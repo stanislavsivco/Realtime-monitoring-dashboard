@@ -66,6 +66,31 @@ public interface MetricRepository extends JpaRepository<Metric, Long> {
         @Param("to") LocalDateTime to
     );
 
+    @Query(value = "SELECT " +
+       "regr_count(t.disk, t.x) FILTER (WHERE t.ts >= :diskFrom) AS \"diskSamples\", " +
+       "regr_slope(t.disk, t.x) FILTER (WHERE t.ts >= :diskFrom) AS \"diskSlope\", " +
+       "regr_intercept(t.disk, t.x) FILTER (WHERE t.ts >= :diskFrom) AS \"diskIntercept\", " +
+       "regr_r2(t.disk, t.x) FILTER (WHERE t.ts >= :diskFrom) AS \"diskR2\", " +
+       "min(t.x) FILTER (WHERE t.ts >= :diskFrom) AS \"diskFirst\", " +
+       "max(t.x) FILTER (WHERE t.ts >= :diskFrom) AS \"diskLast\", " +
+       "regr_count(t.ram, t.x) FILTER (WHERE t.ts >= :ramFrom) AS \"ramSamples\", " +
+       "regr_slope(t.ram, t.x) FILTER (WHERE t.ts >= :ramFrom) AS \"ramSlope\", " +
+       "regr_intercept(t.ram, t.x) FILTER (WHERE t.ts >= :ramFrom) AS \"ramIntercept\", " +
+       "regr_r2(t.ram, t.x) FILTER (WHERE t.ts >= :ramFrom) AS \"ramR2\", " +
+       "min(t.x) FILTER (WHERE t.ts >= :ramFrom) AS \"ramFirst\", " +
+       "max(t.x) FILTER (WHERE t.ts >= :ramFrom) AS \"ramLast\" " +
+       "FROM (SELECT m.disk, m.ram, m.\"timestamp\" AS ts, " +
+       "CAST(extract(epoch FROM (m.\"timestamp\" - CAST(:base AS timestamp))) AS double precision) AS x " +
+       "FROM metrics m " +
+       "WHERE m.device_id = :deviceId AND m.\"timestamp\" >= :base AND m.\"timestamp\" <= :now) t", nativeQuery = true)
+    MetricTrendView findTrend(
+        @Param("deviceId") Long deviceId,
+        @Param("base") LocalDateTime base,
+        @Param("diskFrom") LocalDateTime diskFrom,
+        @Param("ramFrom") LocalDateTime ramFrom,
+        @Param("now") LocalDateTime now
+    );
+
     @Modifying
     @Query("DELETE FROM Metric m WHERE m.device.id = :deviceId")
     int deleteByDeviceId(@Param("deviceId") Long deviceId);

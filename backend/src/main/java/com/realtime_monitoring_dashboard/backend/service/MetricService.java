@@ -24,6 +24,7 @@ import com.realtime_monitoring_dashboard.backend.dto.MetricRange;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
+import com.realtime_monitoring_dashboard.backend.model.AlertType;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.model.Metric;
@@ -106,9 +107,9 @@ public class MetricService {
         }
 
         if (newStatus == DeviceStatus.CRITICAL) {
-            alertService.createAlert(device, AlertSeverity.CRITICAL, buildAlertMessage(device, metric));
+            alertService.createAlert(device, AlertType.LOAD, AlertSeverity.CRITICAL, buildAlertMessage(device, metric));
         } else if (newStatus == DeviceStatus.WARNING) {
-            alertService.createAlert(device, AlertSeverity.WARNING, buildAlertMessage(device, metric));
+            alertService.createAlert(device, AlertType.LOAD, AlertSeverity.WARNING, buildAlertMessage(device, metric));
         }
 
         device.setStatus(newStatus);
@@ -165,7 +166,7 @@ public class MetricService {
         alertService.resolveActiveAlertsForDevice(device);
 
         if (hasReportedBefore) {
-            alertService.createAlert(device, AlertSeverity.CRITICAL, String.format(
+            alertService.createAlert(device, AlertType.OFFLINE, AlertSeverity.CRITICAL, String.format(
                     "Device %s is offline: no metrics for over %d seconds",
                     device.getName(), OFFLINE_THRESHOLD_SECONDS));
         }
