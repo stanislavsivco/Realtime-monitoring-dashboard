@@ -12,8 +12,8 @@ export const routes: Routes = [
             { path: 'devices', loadComponent: () => import('./devices/devices').then(m => m.Devices), canActivate: [adminGuard] },
             { path: 'devices/:id', loadComponent: () => import('./device-detail/device-detail').then(m => m.DeviceDetail) },
             { path: 'alerts', loadComponent: () => import('./alerts/alerts').then(m => m.Alerts) },
-            { path: 'admin', loadComponent: () => import('./admin/admin').then(m => m.Admin), canActivate: [adminGuard] },
             { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
         ]
     },
+    { path: '**', redirectTo: 'dashboard' },
 ];

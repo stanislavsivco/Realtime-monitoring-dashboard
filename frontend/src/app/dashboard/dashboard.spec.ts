@@ -2,6 +2,7 @@ import { Directive, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { BaseChartDirective } from 'ng2-charts';
 import { Subject } from 'rxjs';
 import { Dashboard } from './dashboard';
@@ -71,6 +72,7 @@ describe('Dashboard', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
         { provide: WebsocketService, useValue: { metrics$: metrics$, devices$: devices$, deletedDevices$: deletedDevices$ } },
       ],
     })
@@ -106,6 +108,15 @@ describe('Dashboard', () => {
     expect(component.selectedDeviceId()).toBe(1);
     expect(component.cpuUsage()).toBe(42);
     expect(component.thresholds()?.cpuWarning).toBe(80);
+  });
+
+  it('links the Details button to the page of the selected device', () => {
+    loadDevices([createDevice(7, 'Laptop')]);
+    loadDeviceData(createMetric(7, 10));
+    fixture.detectChanges();
+
+    const link = fixture.nativeElement.querySelector('.details-link') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/devices/7');
   });
 
   it('asks for the last hour of history and keeps it from the oldest metric', () => {

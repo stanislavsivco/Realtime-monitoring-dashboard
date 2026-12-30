@@ -165,6 +165,9 @@
                 <button class="range-btn" type="button" disabled><i class="bi bi-lock-fill" aria-hidden="true"></i>
                     7D</button>
             </div>
+
+            <a class="details-link" [routerLink]="['/devices', device.id]"><i class="bi bi-info-circle"
+                    aria-hidden="true"></i> Details</a>
         </div>
 
         @if (metricError() !== '') {

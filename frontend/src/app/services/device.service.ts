@@ -30,6 +30,10 @@ export class DeviceService {
         return this.http.get<DeviceDTO[]>(this.baseUrl);
     }
 
+    getDevice(id: number): Observable<DeviceDTO> {
+        return this.http.get<DeviceDTO>(`${this.baseUrl}/${id}`);
+    }
+
     deleteDevice(id: number): Observable<void> {
         return this.http.delete<void>(`${this.baseUrl}/${id}`);
     }
