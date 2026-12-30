@@ -130,7 +130,7 @@ class ApiEdgeCasesIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/metrics", "/analytics", "/metrics/aggregated?range=6h"})
+    @ValueSource(strings = {"/metrics", "/analytics", "/metrics/aggregated?range=6h", "/forecast"})
     void missingDeviceReturns404(String suffix) throws Exception {
         mockMvc.perform(get("/api/devices/999999" + suffix).with(admin()))
                 .andExpect(status().isNotFound())

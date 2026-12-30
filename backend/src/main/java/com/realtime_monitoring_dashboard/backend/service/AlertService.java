@@ -14,6 +14,7 @@ import com.realtime_monitoring_dashboard.backend.dto.AlertDTO;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.model.Alert;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
+import com.realtime_monitoring_dashboard.backend.model.AlertType;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.repository.AlertRepository;
 import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
@@ -25,18 +26,20 @@ import lombok.RequiredArgsConstructor;
 public class AlertService {
 
     static final int MAX_MESSAGE_LENGTH = 255;
+    static final List<AlertType> STATUS_ALERT_TYPES = List.of(AlertType.LOAD, AlertType.OFFLINE);
 
     private final AlertRepository alertRepository;
     private final DeviceRepository deviceRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
-    public void createAlert(Device device, AlertSeverity severity, String message) {
-        if (alertRepository.existsByDeviceIdAndSeverityAndResolvedFalse(device.getId(), severity)) {
+    public void createAlert(Device device, AlertType type, AlertSeverity severity, String message) {
+        if (alertRepository.existsByDeviceIdAndTypeAndSeverityAndResolvedFalse(device.getId(), type, severity)) {
             return;
         }
 
         Alert alert = Alert.builder()
                 .device(device)
+                .type(type)
                 .severity(severity)
                 .message(truncate(message))
                 .timestamp(LocalDateTime.now())
@@ -68,12 +71,15 @@ public class AlertService {
 
     @Transactional
     public void resolveActiveAlertsForDevice(Device device) {
-        List<Alert> activeAlerts = alertRepository.findByDeviceIdAndResolvedFalse(device.getId());
+        resolve(alertRepository.findByDeviceIdAndResolvedFalseAndTypeIn(device.getId(), STATUS_ALERT_TYPES));
+    }
 
-        if (activeAlerts.isEmpty()) {
-            return;
-        }
+    @Transactional
+    public void resolveActiveAlerts(Device device, AlertType type) {
+        resolve(alertRepository.findByDeviceIdAndResolvedFalseAndTypeIn(device.getId(), List.of(type)));
+    }
 
+    private void resolve(List<Alert> activeAlerts) {
         for (Alert alert : activeAlerts) {
             alert.setResolved(true);
             AlertDTO dto = mapToDTO(alertRepository.save(alert));
@@ -101,6 +107,7 @@ public class AlertService {
                 .id(alert.getId())
                 .deviceId(alert.getDevice().getId())
                 .deviceName(alert.getDevice().getName())
+                .type(alert.getType())
                 .severity(alert.getSeverity())
                 .message(alert.getMessage())
                 .timestamp(alert.getTimestamp().atZone(ZoneId.systemDefault()).toInstant())

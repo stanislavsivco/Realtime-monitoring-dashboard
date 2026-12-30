@@ -23,6 +23,11 @@ public class Alert {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
+    @Builder.Default
+    private AlertType type = AlertType.LOAD;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private AlertSeverity severity;
 
     @Column(nullable = false)

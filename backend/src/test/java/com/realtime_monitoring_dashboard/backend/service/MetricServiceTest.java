@@ -47,6 +47,7 @@ import com.realtime_monitoring_dashboard.backend.dto.MetricRange;
 import com.realtime_monitoring_dashboard.backend.dto.MetricSummaryDTO;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
+import com.realtime_monitoring_dashboard.backend.model.AlertType;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.model.Metric;
@@ -171,7 +172,7 @@ class MetricServiceTest {
         metricService.saveMetric(IngestMetricRequestDTO.builder().deviceId(1L).cpu(95.0).ram(50.0).disk(50.0).build());
 
         verify(alertService).resolveActiveAlertsForDevice(same(device));
-        verify(alertService).createAlert(same(device), eq(AlertSeverity.CRITICAL), contains("Server-1"));
+        verify(alertService).createAlert(same(device), eq(AlertType.LOAD), eq(AlertSeverity.CRITICAL), contains("Server-1"));
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.CRITICAL);
     }
 
@@ -185,7 +186,7 @@ class MetricServiceTest {
         metricService.saveMetric(IngestMetricRequestDTO.builder().deviceId(1L).cpu(80.0).ram(50.0).disk(50.0).build());
 
         verify(alertService).resolveActiveAlertsForDevice(same(device));
-        verify(alertService).createAlert(same(device), eq(AlertSeverity.WARNING), anyString());
+        verify(alertService).createAlert(same(device), eq(AlertType.LOAD), eq(AlertSeverity.WARNING), anyString());
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.WARNING);
     }
 
@@ -199,7 +200,7 @@ class MetricServiceTest {
         metricService.saveMetric(IngestMetricRequestDTO.builder().deviceId(1L).cpu(10.0).ram(10.0).disk(10.0).build());
 
         verify(alertService).resolveActiveAlertsForDevice(same(device));
-        verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), anyString());
+        verify(alertService, never()).createAlert(any(Device.class), any(AlertType.class), any(AlertSeverity.class), anyString());
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.ONLINE);
     }
 
@@ -213,7 +214,7 @@ class MetricServiceTest {
         metricService.saveMetric(IngestMetricRequestDTO.builder().deviceId(1L).cpu(10.0).ram(10.0).disk(10.0).build());
 
         verify(alertService, never()).resolveActiveAlertsForDevice(any(Device.class));
-        verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), anyString());
+        verify(alertService, never()).createAlert(any(Device.class), any(AlertType.class), any(AlertSeverity.class), anyString());
     }
 
     @Test
@@ -226,7 +227,7 @@ class MetricServiceTest {
         metricService.saveMetric(IngestMetricRequestDTO.builder().deviceId(1L).cpu(95.0).ram(50.0).disk(50.0).build());
 
         verify(alertService, never()).resolveActiveAlertsForDevice(any(Device.class));
-        verify(alertService).createAlert(same(device), eq(AlertSeverity.CRITICAL), anyString());
+        verify(alertService).createAlert(same(device), eq(AlertType.LOAD), eq(AlertSeverity.CRITICAL), anyString());
     }
 
     @Test
@@ -242,7 +243,7 @@ class MetricServiceTest {
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.OFFLINE);
         verify(deviceRepository).save(device);
         verify(messagingTemplate).convertAndSend(eq("/topic/devices"), any(DeviceDTO.class));
-        verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), any(String.class));
+        verify(alertService, never()).createAlert(any(Device.class), any(AlertType.class), any(AlertSeverity.class), any(String.class));
     }
 
     @Test
@@ -259,7 +260,7 @@ class MetricServiceTest {
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.OFFLINE);
         verify(deviceRepository).save(device);
         verify(alertService).resolveActiveAlertsForDevice(device);
-        verify(alertService).createAlert(eq(device), eq(AlertSeverity.CRITICAL), contains("Server-1 is offline"));
+        verify(alertService).createAlert(eq(device), eq(AlertType.OFFLINE), eq(AlertSeverity.CRITICAL), contains("Server-1 is offline"));
     }
 
     @Test
@@ -298,7 +299,7 @@ class MetricServiceTest {
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.ONLINE);
         verify(deviceRepository, never()).save(any(Device.class));
         verify(messagingTemplate, never()).convertAndSend(eq("/topic/devices"), any(DeviceDTO.class));
-        verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), any(String.class));
+        verify(alertService, never()).createAlert(any(Device.class), any(AlertType.class), any(AlertSeverity.class), any(String.class));
     }
 
     @Test
@@ -310,7 +311,7 @@ class MetricServiceTest {
 
         verify(metricRepository, never()).findTopByDeviceIdOrderByTimestampDesc(any(Long.class));
         verify(deviceRepository, never()).save(any(Device.class));
-        verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), any(String.class));
+        verify(alertService, never()).createAlert(any(Device.class), any(AlertType.class), any(AlertSeverity.class), any(String.class));
     }
 
     @Test
@@ -340,7 +341,7 @@ class MetricServiceTest {
 
         verify(metricRepository, never()).findTopByDeviceIdOrderByTimestampDesc(any(Long.class));
         verify(deviceRepository, never()).save(any(Device.class));
-        verify(alertService, never()).createAlert(any(Device.class), any(AlertSeverity.class), any(String.class));
+        verify(alertService, never()).createAlert(any(Device.class), any(AlertType.class), any(AlertSeverity.class), any(String.class));
     }
 
     @Test
@@ -555,7 +556,7 @@ class MetricServiceTest {
 
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.CRITICAL);
         verify(alertService).resolveActiveAlertsForDevice(device);
-        verify(alertService).createAlert(same(device), eq(AlertSeverity.CRITICAL), anyString());
+        verify(alertService).createAlert(same(device), eq(AlertType.LOAD), eq(AlertSeverity.CRITICAL), anyString());
         ArgumentCaptor<DeviceDTO> captor = ArgumentCaptor.forClass(DeviceDTO.class);
         verify(messagingTemplate).convertAndSend(eq("/topic/devices"), captor.capture());
         assertThat(captor.getValue().getStatus()).isEqualTo(DeviceStatus.CRITICAL);
@@ -573,7 +574,7 @@ class MetricServiceTest {
 
         assertThat(device.getStatus()).isEqualTo(DeviceStatus.ONLINE);
         verify(alertService).resolveActiveAlertsForDevice(device);
-        verify(alertService, never()).createAlert(any(), any(), anyString());
+        verify(alertService, never()).createAlert(any(), any(), any(), anyString());
         verify(messagingTemplate).convertAndSend(eq("/topic/devices"), any(DeviceDTO.class));
     }
 

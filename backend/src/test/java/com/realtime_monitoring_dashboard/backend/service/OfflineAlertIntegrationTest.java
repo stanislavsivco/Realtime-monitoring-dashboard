@@ -20,6 +20,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.realtime_monitoring_dashboard.backend.dto.IngestMetricRequestDTO;
 import com.realtime_monitoring_dashboard.backend.model.Alert;
 import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
+import com.realtime_monitoring_dashboard.backend.model.AlertType;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.model.DeviceStatus;
 import com.realtime_monitoring_dashboard.backend.model.Metric;
@@ -92,7 +93,7 @@ class OfflineAlertIntegrationTest {
     @Test
     void goingOfflineReplacesOldLoadAlert() {
         Device device = deviceWithStaleMetric("Loaded-Server", DeviceStatus.WARNING);
-        alertService.createAlert(device, AlertSeverity.WARNING, "Load on Loaded-Server");
+        alertService.createAlert(device, AlertType.LOAD, AlertSeverity.WARNING, "Load on Loaded-Server");
 
         metricService.checkOfflineDevices();
 

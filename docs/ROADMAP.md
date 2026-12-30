@@ -266,6 +266,14 @@
   - The user row is locked (UserRepository.findByUsernameForUpdate), the password hash and tokenVersion change in one transaction. The response sets a new access_token cookie, so this browser stays signed in while every other token stops working at once (and WebSocketSessionMonitor closes their WebSocket sessions)
   - Failed attempts count against the login rate limit of the same IP (AuthRateLimitFilter now also limits PUT), so a stolen session cannot guess the current password, a successful change gives its slot back
   - Tests: PasswordChangeIntegrationTest (whole flow on PostgreSQL: other tokens revoked, only the new password logs in, wrong or same password, validation, 72 bytes, CSRF, login, rate limit), AuthRateLimitFilterTest, AlertServiceTest, AlertControllerTest, PostgresQueryIntegrationTest, ApiEdgeCasesIntegrationTest (filter, 400, 404), ApiSecurityIntegrationTest matrix
+- Disk and RAM trend prediction (branch 115_feature/trend-prediction):
+  - Flyway V3__add_alert_type.sql: alerts.type (LOAD, OFFLINE, DISK_TREND, RAM_TREND) with a check constraint, old alerts get OFFLINE or LOAD from their message. AlertDTO has the new field type
+  - A status change resolves only LOAD and OFFLINE alerts, the duplicate check is per device, type and severity, so a trend warning and a load warning can exist side by side
+  - PostgreSQL fits a line through the metrics with regr_slope, regr_intercept and regr_r2 in one query (disk over 24 hours, RAM over 3 hours, x in seconds from the window start). Measured on 600 000 metrics: about 24 ms per device, it uses idx_metrics_device_timestamp
+  - A trend counts only with at least 30 samples covering half the window, the newest not older than 5 minutes, a positive slope and r2 of at least 0.6. The time to the critical threshold of the device comes from the line. Status: NOT_ENOUGH_DATA, STABLE, RISING or OVER_LIMIT (then the normal load alert is in charge)
+  - GET /api/devices/{id}/forecast for every signed-in user: current value, limit, rate per hour, r2, samples, hours until the limit and the time it is reached, for disk and RAM
+  - TrendService.checkTrends every 10 minutes: WARNING "Disk on X will reach 90 % in about 3 days (rising 1.00 % per hour)" when the limit is within 7 days (disk) or 2 hours (RAM). The warning stays while the value keeps rising and is resolved when it stops, offline devices get their trend warnings resolved. Messages use Locale.ROOT, so the decimal point never becomes a comma
+  - Tests: TrendServiceTest (every status, time and message, alert decisions), TrendIntegrationTest (real data on PostgreSQL, endpoint, one warning only, status change keeps it, resolved when the disk stops filling), migration test for the alert types, AlertServiceTest, security matrix and 404
 
 ## Planned
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
@@ -281,7 +289,8 @@
 - Repository hygiene: .gitignore, .gitattributes, remove tracked junk
 - Pipeline: branch policies on main
 - Frontend: role-aware UI, threshold management, analytics
-- Predictive trend engine
+- Frontend (Peter): show the forecast on the device detail page (GET /api/devices/{id}/forecast, for example "Disk full in about 3 days") and a small badge for the alert type (DISK_TREND and RAM_TREND are early warnings)
+- Simulation: a scripted "disk filling up" incident so the trend warning can be shown in the presentation (the random walk has no trend)
 - Simulation mode: scripted incidents (a device going OFFLINE), "Simulated" badge in the UI
 - Deployment (Render, later Oracle Cloud or Azure) with environment variables
 - Neon (Stano): the check queries are done (2026-12-22, no duplicates, no metric without ram). Create a Neon branch as a backup, then resume the Render services to deploy the Flyway version and check the log for "Successfully applied 2 migrations"
