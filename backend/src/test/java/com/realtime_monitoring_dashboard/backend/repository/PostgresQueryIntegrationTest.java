@@ -73,7 +73,7 @@ class PostgresQueryIntegrationTest {
     }
 
     private List<Alert> alerts(Boolean resolved, AlertSeverity severity) {
-        return alertRepository.findAlertsFiltered(resolved, severity, PageRequest.of(0, 10)).getContent();
+        return alertRepository.findAlertsFiltered(resolved, severity, null, PageRequest.of(0, 10)).getContent();
     }
 
     private static Threshold thresholdFor(Device device) {
@@ -118,9 +118,9 @@ class PostgresQueryIntegrationTest {
 
         Sort ascending = Sort.by(Sort.Direction.ASC, "timestamp");
         Page<Alert> second = alertRepository.findAlertsFiltered(
-                false, AlertSeverity.CRITICAL, PageRequest.of(1, 2, ascending));
+                false, AlertSeverity.CRITICAL, null, PageRequest.of(1, 2, ascending));
         Page<Alert> last = alertRepository.findAlertsFiltered(
-                false, AlertSeverity.CRITICAL, PageRequest.of(2, 2, ascending));
+                false, AlertSeverity.CRITICAL, null, PageRequest.of(2, 2, ascending));
 
         assertThat(second.getTotalElements()).isEqualTo(5);
         assertThat(second.getTotalPages()).isEqualTo(3);
@@ -140,7 +140,7 @@ class PostgresQueryIntegrationTest {
         entityManager.clear();
 
         Page<Alert> page = alertRepository.findAlertsFiltered(
-                null, null, PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "timestamp")));
+                null, null, null, PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "timestamp")));
 
         assertThat(page.getTotalElements()).isEqualTo(3);
         assertThat(page.getContent()).extracting(Alert::getTimestamp)
@@ -302,5 +302,23 @@ class PostgresQueryIntegrationTest {
         entityManager.clear();
 
         assertThat(userRepository.findByUsernameIgnoreCase("MIXED.CASE")).map(User::getUsername).contains("Mixed.Case");
+    }
+
+    @Test
+    void alertFilterByDeviceReturnsOnlyAlertsOfThatDevice() {
+        Device first = saveDevice("alert-device-1");
+        Device second = saveDevice("alert-device-2");
+        saveAlert(first, AlertSeverity.WARNING, false);
+        saveAlert(first, AlertSeverity.CRITICAL, true);
+        saveAlert(second, AlertSeverity.CRITICAL, false);
+        entityManager.flush();
+        entityManager.clear();
+
+        Page<Alert> all = alertRepository.findAlertsFiltered(null, null, first.getId(), PageRequest.of(0, 10));
+        Page<Alert> open = alertRepository.findAlertsFiltered(false, null, first.getId(), PageRequest.of(0, 10));
+
+        assertThat(all.getContent()).hasSize(2)
+                .allSatisfy(alert -> assertThat(alert.getDevice().getId()).isEqualTo(first.getId()));
+        assertThat(open.getContent()).extracting(Alert::getSeverity).containsExactly(AlertSeverity.WARNING);
     }
 }

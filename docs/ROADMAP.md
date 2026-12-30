@@ -259,6 +259,13 @@
   - docker-compose: backend healthcheck with wget on /actuator/health, stop_grace_period 30 s, the local database has a pg_isready healthcheck and the backend waits for it (depends_on service_healthy)
   - Tests: ActuatorHealthIntegrationTest (public status only, database check registered, other endpoints closed, shutdown settings), DeviceRowLockIntegrationTest (two real transactions on PostgreSQL: the offline check waits for a metric being saved and keeps the device ONLINE, ingest waits for the lock, the locking query refuses to run without a transaction), MetricServiceTest (own transaction per device, decision from the locked row, deleted device)
 
+- Alerts filter by device and password change (branch 114_feature/alerts-filter-and-password-change):
+  - GET /api/alerts?deviceId= (works together with resolved and severity, uses idx_alerts_device_resolved). deviceId must be positive (400), an unknown device returns 404 like the metric endpoints
+  - PUT /api/auth/password with currentPassword and newPassword (8 to 72 characters) for every signed-in user, needs the CSRF header like every change
+  - A wrong current password or a new password equal to the current one returns 400 with a clear message, a password over 72 bytes (bcrypt limit) returns 400, nothing is changed in these cases
+  - The user row is locked (UserRepository.findByUsernameForUpdate), the password hash and tokenVersion change in one transaction. The response sets a new access_token cookie, so this browser stays signed in while every other token stops working at once (and WebSocketSessionMonitor closes their WebSocket sessions)
+  - Failed attempts count against the login rate limit of the same IP (AuthRateLimitFilter now also limits PUT), so a stolen session cannot guess the current password, a successful change gives its slot back
+  - Tests: PasswordChangeIntegrationTest (whole flow on PostgreSQL: other tokens revoked, only the new password logs in, wrong or same password, validation, 72 bytes, CSRF, login, rate limit), AuthRateLimitFilterTest, AlertServiceTest, AlertControllerTest, PostgresQueryIntegrationTest, ApiEdgeCasesIntegrationTest (filter, 400, 404), ApiSecurityIntegrationTest matrix
 - Disk and RAM trend prediction (branch 115_feature/trend-prediction):
   - Flyway V3__add_alert_type.sql: alerts.type (LOAD, OFFLINE, DISK_TREND, RAM_TREND) with a check constraint, old alerts get OFFLINE or LOAD from their message. AlertDTO has the new field type
   - A status change resolves only LOAD and OFFLINE alerts, the duplicate check is per device, type and severity, so a trend warning and a load warning can exist side by side
@@ -277,8 +284,7 @@
 - Frontend (Peter): unlock the 6H, 24H and 7D chart buttons and load them from GET /api/devices/{id}/metrics/aggregated?range=6h|24h|7d (draw avg as the line, max can show spikes, a missing bucket is a gap)
 - Frontend: page with blocked devices (GET /api/devices/blocked, Unblock button calls DELETE /api/devices/blocked/{id}), and the delete confirmation should say that an agent device will be blocked
 - Render (Stano): set Health Check Path to /actuator/health on the backend service, so a deploy only goes live when the new version answers UP
-- Filter alerts by deviceId (GET /api/alerts?deviceId=) for the device detail page
-- Endpoint for a user to change their own password (increase tokenVersion afterwards)
+- Frontend (Peter): alerts of one device on the device detail page (GET /api/alerts?deviceId=), and a "Change password" form (PUT /api/auth/password with currentPassword and newPassword, show the message from a 400)
 - Entities Device, Metric, Alert and Threshold use Lombok @Data, the Device.metrics and Metric.device pair makes toString, equals and hashCode recurse, switch to @Getter/@Setter and drop the unused Device.metrics list (after the documentation branch is merged)
 - Repository hygiene: .gitignore, .gitattributes, remove tracked junk
 - Pipeline: branch policies on main

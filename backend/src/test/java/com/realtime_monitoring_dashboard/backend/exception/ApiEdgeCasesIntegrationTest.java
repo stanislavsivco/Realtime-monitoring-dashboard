@@ -188,6 +188,38 @@ class ApiEdgeCasesIntegrationTest {
     }
 
     @Test
+    void alertsCanBeFilteredByDevice() throws Exception {
+        Device other = deviceRepository.save(Device.builder()
+                .name("Other-Server").type("Server").location("DC2").status(DeviceStatus.ONLINE).simulated(false).build());
+        alertRepository.save(Alert.builder()
+                .device(device).severity(AlertSeverity.WARNING).message("RAM high")
+                .timestamp(RECENT).resolved(false).build());
+        alertRepository.save(Alert.builder()
+                .device(other).severity(AlertSeverity.CRITICAL).message("CPU high")
+                .timestamp(RECENT).resolved(false).build());
+
+        mockMvc.perform(get("/api/alerts").param("deviceId", device.getId().toString()).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].deviceName").value("Edge-Server"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-5"})
+    void alertsFilterRejectsDeviceIdThatIsNotPositive(String deviceId) throws Exception {
+        mockMvc.perform(get("/api/alerts").param("deviceId", deviceId).with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void alertsOfUnknownDeviceReturn404() throws Exception {
+        mockMvc.perform(get("/api/alerts").param("deviceId", "999999").with(admin()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Device with ID 999999 does not exist"));
+    }
+
+    @Test
     void validSortStillWorks() throws Exception {
         mockMvc.perform(get(metricsPath()).param("sort", "timestamp,asc").with(admin()))
                 .andExpect(status().isOk())

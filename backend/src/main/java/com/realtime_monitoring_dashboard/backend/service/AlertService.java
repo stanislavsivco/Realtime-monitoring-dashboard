@@ -17,6 +17,7 @@ import com.realtime_monitoring_dashboard.backend.model.AlertSeverity;
 import com.realtime_monitoring_dashboard.backend.model.AlertType;
 import com.realtime_monitoring_dashboard.backend.model.Device;
 import com.realtime_monitoring_dashboard.backend.repository.AlertRepository;
+import com.realtime_monitoring_dashboard.backend.repository.DeviceRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -28,6 +29,7 @@ public class AlertService {
     static final List<AlertType> STATUS_ALERT_TYPES = List.of(AlertType.LOAD, AlertType.OFFLINE);
 
     private final AlertRepository alertRepository;
+    private final DeviceRepository deviceRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
     public void createAlert(Device device, AlertType type, AlertSeverity severity, String message) {
@@ -85,8 +87,11 @@ public class AlertService {
         }
     }
 
-    public Page<AlertDTO> getAlertsPaged(Boolean resolved, AlertSeverity severity, Pageable pageable) {
-        return alertRepository.findAlertsFiltered(resolved, severity, pageable)
+    public Page<AlertDTO> getAlertsPaged(Boolean resolved, AlertSeverity severity, Long deviceId, Pageable pageable) {
+        if (deviceId != null && !deviceRepository.existsById(deviceId)) {
+            throw new ResourceNotFoundException("Device with ID " + deviceId + " does not exist");
+        }
+        return alertRepository.findAlertsFiltered(resolved, severity, deviceId, pageable)
                 .map(this::mapToDTO);
     }
 

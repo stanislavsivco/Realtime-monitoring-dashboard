@@ -1,6 +1,7 @@
 package com.realtime_monitoring_dashboard.backend.controller;
 
 import com.realtime_monitoring_dashboard.backend.dto.AuthResponseDTO;
+import com.realtime_monitoring_dashboard.backend.dto.ChangePasswordRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CsrfTokenDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
@@ -47,6 +48,15 @@ public class AuthController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, authCookieService.clear().toString())
                 .build();
+    }
+
+    @PutMapping("/password")
+    public ResponseEntity<AuthResponseDTO> changePassword(Authentication authentication,
+            @RequestBody @Valid ChangePasswordRequestDTO request) {
+        AuthSession session = authService.changePassword(authentication.getName(), request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, authCookieService.create(session.token()).toString())
+                .body(session.user());
     }
 
     @GetMapping("/me")
