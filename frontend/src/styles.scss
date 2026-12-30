@@ -99,3 +99,65 @@ body {
 [data-theme="dark"] body {
   color-scheme: dark;
 }
+
+
+.status {
+  display: flex;
+  gap: 6px;
+  font-weight: 700;
+  align-items: center;
+}
+
+.status.ok {
+  color: var(--ok);
+}
+
+.status.warning {
+  color: var(--warning);
+}
+
+.status.critical {
+  color: var(--critical);
+}
+
+.status.offline {
+  color: var(--offline);
+}
+
+.dot {
+  width: 12px;
+  display: inline-block;
+  border-radius: 50%;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.dot.ok {
+  background: var(--ok);
+}
+
+.dot.warning {
+  background: var(--warning);
+}
+
+.dot.critical {
+  background: var(--critical);
+}
+
+.dot.offline {
+  background: var(--offline);
+}
+
+.source-badge {
+  padding: 2px 10px;
+  font-size: 13px;
+  color: var(--ok);
+  border-radius: 10px;
+  background: var(--ok-soft);
+  font-weight: 600;
+}
+
+.source-badge.simulated {
+  color: var(--offline);
+  background: var(--offline-soft);
+}

@@ -8,6 +8,8 @@ import { DeviceService, DeviceDTO } from '../services/device.service';
 import { ThresholdService, ThresholdDTO } from '../services/threshold.service';
 import { getErrorMessage } from '../services/error-message';
 import { ThemeService } from '../services/theme.service';
+import { sourceClass, sourceLabel, statusClass, statusLabel } from '../services/device-labels';
+import { RouterLink } from '@angular/router';
 
 type LineData = ChartData<'line', (number | null)[], string>;
 type RadarData = ChartData<'radar', number[], string>;
@@ -22,7 +24,7 @@ const SHOWN_PARAMETERS = ['cpu', 'ram', 'disk', 'ping', 'networkIn', 'networkOut
 
 @Component({
   selector: 'app-dashboard',
-  imports: [BaseChartDirective],
+  imports: [BaseChartDirective, RouterLink],
   providers: [provideCharts(withDefaultRegisterables())],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
@@ -256,29 +258,11 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   getStatusClass(status: string): string {
-    if (status === 'ONLINE') {
-      return 'ok';
-    }
-    if (status === 'WARNING') {
-      return 'warning';
-    }
-    if (status === 'CRITICAL') {
-      return 'critical';
-    }
-    return 'offline';
+    return statusClass(status);
   }
 
   getStatusLabel(status: string): string {
-    if (status === 'ONLINE') {
-      return 'Healthy';
-    }
-    if (status === 'WARNING') {
-      return 'Warning';
-    }
-    if (status === 'CRITICAL') {
-      return 'Critical';
-    }
-    return 'Offline';
+    return statusLabel(status);
   }
 
   getDeviceIcon(device: DeviceDTO): string {
@@ -293,17 +277,11 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   getSourceLabel(device: DeviceDTO): string {
-    if (device.simulated) {
-      return 'Simulated';
-    }
-    return 'Agent';
+    return sourceLabel(device);
   }
 
   getSourceClass(device: DeviceDTO): string {
-    if (device.simulated) {
-      return 'simulated';
-    }
-    return 'agent';
+    return sourceClass(device);
   }
 
   countDevices(filter: string): number {

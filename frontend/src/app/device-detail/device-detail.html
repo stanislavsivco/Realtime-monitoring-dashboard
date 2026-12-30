@@ -1,1 +1,38 @@
-<p>device-detail works!</p>
+<div class="detail-page">
+    <a class="back-link" routerLink="/dashboard"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to
+        dashboard</a>
+
+    @if (isLoading()) {
+    <p class="detail-message">Loading device details...</p>
+    } @else if (notFound()) {
+    <div class="detail-card">
+        <h1>Device not found</h1>
+        <p class="detail-message">The device does not exist or it was deleted.</p>
+    </div>
+    } @else if (device(); as item) {
+    <div class="detail-header">
+        <h1>{{ item.name }}</h1>
+        <div class="status {{ getStatusClass(item.status) }}"><span class="dot {{ getStatusClass(item.status) }}"
+                aria-hidden="true"></span> {{ getStatusLabel(item.status) }}</div>
+        <span class="source-badge {{ getSourceClass(item) }}">{{ getSourceLabel(item) }}</span>
+    </div>
+
+    <div class="detail-cards">
+        <section class="detail-card">
+            <h2>Device</h2>
+            <dl>
+                <div class="detail-row">
+                    <dt>Type</dt>
+                    <dd>{{ formatText(item.type) }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Location</dt>
+                    <dd>{{ formatText(item.location) }}</dd>
+                </div>
+            </dl>
+        </section>
+    </div>
+    } @else {
+    <div class="detail-error" role="alert">{{ errorMessage() }}</div>
+    }
+</div>
