@@ -275,7 +275,19 @@
   - TrendService.checkTrends every 10 minutes: WARNING "Disk on X will reach 90 % in about 3 days (rising 1.00 % per hour)" when the limit is within 7 days (disk) or 2 hours (RAM). The warning stays while the value keeps rising and is resolved when it stops, offline devices get their trend warnings resolved. Messages use Locale.ROOT, so the decimal point never becomes a comma
   - Tests: TrendServiceTest (every status, time and message, alert decisions), TrendIntegrationTest (real data on PostgreSQL, endpoint, one warning only, status change keeps it, resolved when the disk stops filling), migration test for the alert types, AlertServiceTest, security matrix and 404
 
+- Protection against distributed attacks on login and registration (branch 117_feature/login-protection):
+  - The limit per IP alone could be bypassed by a botnet or rented proxies with thousands of addresses, and with IPv6 one connection owns a /64 block of 2^64 addresses
+  - Limit per account: every login and password change counts per username no matter the IP. The 5th failure locks the account for 1 min, later failures for 5, 15 and 60 min. During the lock even the correct password gets 429 with Retry-After and the lock does not grow, so an attacker cannot keep a victim locked longer. Unknown usernames behave exactly the same (no user enumeration). Stored in PostgreSQL (Flyway V4, table login_attempts, the key is a SHA-256 hash of the username), counted with one INSERT … ON CONFLICT so parallel attempts cannot slip through. A success clears it, DELETE /api/users/{id}/login-lock (ADMIN) unlocks, untouched entries are forgotten after 24 h
+  - Strong passwords for registration, password change and ADMIN_PASSWORD: 12+ characters, lowercase, uppercase, digit and special character, not the username, not one of the 10 000 most common passwords (SecLists, MIT) also after removing digits around it and leetspeak (P@ssw0rd2026! is rejected), and not project words like monitoring or telekom. The 400 response names every missing rule under fieldErrors
+  - Limit per IP stays: IPv6 counts per /64 block, a test against the real Tomcat shows that a fake address in X-Forwarded-For does not bypass it
+  - REGISTRATION_ENABLED=false switches public registration off (403), existing users still sign in
+  - CI: the E2E admin and viewer passwords in azure-pipelines.yml follow the new rules
+  - Tests: PasswordPolicyTest, ClientAddressTest, LoginProtectionIntegrationTest (lock, escalation, unknown users, case, unlock, password change, forgetting), ForwardedForIntegrationTest, RegistrationDisabledIntegrationTest, AuthServiceTest, AuthControllerTest, AdminSeederTest, AuthRateLimitFilterTest
+
 ## Planned
+- Two-factor authentication with authenticator apps (TOTP, QR code, backup codes), at least for ADMIN accounts. Next security task
+- Frontend (Peter): show the 429 message with the waiting time and the password rules from fieldErrors; unlock button for locked users in the admin user list (DELETE /api/users/{id}/login-lock)
+- Render (Stano): set REGISTRATION_ENABLED=false on the backend when accounts are created by the admin; optional WAF or Cloudflare in front of Render against botnets
 - Set AGENT_LEGACY_KEY_ENABLED=false on Render when every agent runs version 1.2.0 or newer
 - Frontend (Peter): "Reset token" button for agent devices in the admin device list (POST /api/devices/{id}/reset-token)
 - Frontend (Peter): show the device details on the device detail page (GET /api/devices/{id}/details, uptime from bootTime, 404 means "no details yet")

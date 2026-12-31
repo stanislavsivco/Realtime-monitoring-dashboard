@@ -72,9 +72,9 @@ stages:
         timeoutInMinutes: 30
         variables:
           E2E_ADMIN_USERNAME: admin
-          E2E_ADMIN_PASSWORD: ci-only-admin-password
+          E2E_ADMIN_PASSWORD: Ci-Only-Owner-Pass-2026!
           E2E_VIEWER_USERNAME: ci-viewer
-          E2E_VIEWER_PASSWORD: ci-only-viewer-password
+          E2E_VIEWER_PASSWORD: Ci-Only-Observer-Pass-2026!
           E2E_DB_PASSWORD: ci-only-db-password
           E2E_JWT_SECRET: ci-only-secret-that-is-at-least-thirty-two-characters-long
           E2E_AGENT_API_KEY: ci-only-agent-key-that-is-at-least-thirty-two-characters-long

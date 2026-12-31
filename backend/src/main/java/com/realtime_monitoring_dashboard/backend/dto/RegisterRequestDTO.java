@@ -20,6 +20,6 @@ public class RegisterRequestDTO {
 
     @ToString.Exclude
     @NotBlank
-    @Size(min = 8, max = 72)
+    @Size(max = 72)
     private String password;
 }

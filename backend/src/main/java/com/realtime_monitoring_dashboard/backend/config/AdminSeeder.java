@@ -1,10 +1,11 @@
 package com.realtime_monitoring_dashboard.backend.config;
 
-import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
+import com.realtime_monitoring_dashboard.backend.security.PasswordPolicy;
 import com.realtime_monitoring_dashboard.backend.security.UsernameNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,11 +19,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class AdminSeeder implements CommandLineRunner {
 
-    static final int MIN_PASSWORD_LENGTH = 8;
-    static final int MAX_PASSWORD_BYTES = 72;
-
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PasswordPolicy passwordPolicy;
 
     @Value("${admin.username:admin}")
     private String adminUsername;
@@ -41,18 +40,15 @@ public class AdminSeeder implements CommandLineRunner {
             return;
         }
 
-        if (adminPassword.length() < MIN_PASSWORD_LENGTH) {
-            throw new IllegalStateException("ADMIN_PASSWORD must be at least " + MIN_PASSWORD_LENGTH + " characters long");
-        }
-
-        if (adminPassword.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
-            throw new IllegalStateException("ADMIN_PASSWORD must not be longer than " + MAX_PASSWORD_BYTES + " bytes");
-        }
-
         String username = UsernameNormalizer.normalize(adminUsername);
         if (username == null || username.isBlank()) {
             log.warn("No ADMIN exists and ADMIN_USERNAME is blank. Skipping admin creation.");
             return;
+        }
+
+        List<String> problems = passwordPolicy.problems(username, adminPassword);
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("ADMIN_PASSWORD is too weak: " + String.join(", ", problems));
         }
 
         if (userRepository.existsByUsernameIgnoreCase(username)) {

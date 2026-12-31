@@ -168,6 +168,7 @@ class ApiSecurityIntegrationTest {
             new Endpoint(HttpMethod.PATCH, "/api/alerts/{id}/acknowledge", Access.ADMIN, null),
             new Endpoint(HttpMethod.PATCH, "/api/alerts/{id}/resolve", Access.ADMIN, null),
             new Endpoint(HttpMethod.GET, "/api/users", Access.ADMIN, null),
+            new Endpoint(HttpMethod.DELETE, "/api/users/{id}/login-lock", Access.ADMIN, null),
             new Endpoint(HttpMethod.PATCH, "/api/users/{id}/role", Access.ADMIN, ROLE_BODY)
     );
 
