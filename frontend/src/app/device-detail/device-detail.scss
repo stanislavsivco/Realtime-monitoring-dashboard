@@ -67,6 +67,12 @@ h2 {
     border-radius: 14px;
 }
 
+.card-hint {
+    color: var(--text-muted);
+    font-weight: 400;
+    font-size: 14px;
+}
+
 dl {
     display: flex;
     margin: 0;
@@ -98,6 +104,14 @@ dd {
 .detail-message {
     color: var(--text-muted);
     margin: 0;
+}
+
+.detail-note {
+    margin: 0;
+    padding: 10px 14px;
+    color: var(--text-muted);
+    border-radius: 10px;
+    background: var(--surface-alt);
 }
 
 .detail-error {
