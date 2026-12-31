@@ -17,6 +17,14 @@
         <span class="source-badge {{ getSourceClass(item) }}">{{ getSourceLabel(item) }}</span>
     </div>
 
+    @if (errorMessage() !== '') {
+    <div class="detail-error" role="alert">{{ errorMessage() }}</div>
+    }
+
+    @if (detailsMissing()) {
+    <p class="detail-note">{{ getMissingDetailsText() }}</p>
+    }
+
     <div class="detail-cards">
         <section class="detail-card">
             <h2>Device</h2>
@@ -28,6 +36,102 @@
                 <div class="detail-row">
                     <dt>Location</dt>
                     <dd>{{ formatText(item.location) }}</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="detail-card">
+            <h2>System</h2>
+            <dl>
+                <div class="detail-row">
+                    <dt>Operating system</dt>
+                    <dd>{{ getOperatingSystem() }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>OS version</dt>
+                    <dd>{{ formatText(details()?.osVersion) }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Architecture</dt>
+                    <dd>{{ formatText(details()?.architecture) }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Boot time</dt>
+                    <dd>{{ formatDateTime(details()?.bootTime) }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Uptime</dt>
+                    <dd>{{ getUptime() }}</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="detail-card">
+            <h2>Hardware</h2>
+            <dl>
+                <div class="detail-row">
+                    <dt>CPU cores</dt>
+                    <dd>{{ getCpuCores() }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Memory</dt>
+                    <dd>{{ formatBytes(details()?.ramTotalBytes) }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Disks</dt>
+                    <dd>
+                        @for (disk of getDisks(); track disk.mountpoint) {
+                        <span>{{ disk.mountpoint }} – {{ formatBytes(disk.totalBytes) }}</span>
+                        } @empty {
+                        <span>–</span>
+                        }
+                    </dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="detail-card">
+            <h2>Network</h2>
+            <dl>
+                <div class="detail-row">
+                    <dt>IP address</dt>
+                    <dd>{{ formatText(details()?.ipAddress) }}</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="detail-card">
+            <h2>Agent</h2>
+            <dl>
+                <div class="detail-row">
+                    <dt>Agent version</dt>
+                    <dd>{{ formatText(details()?.agentVersion) }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Last update</dt>
+                    <dd>{{ formatDateTime(details()?.updatedAt) }}</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="detail-card">
+            <h2>Limits <span class="card-hint">warning / critical</span></h2>
+            <dl>
+                <div class="detail-row">
+                    <dt>CPU</dt>
+                    <dd>{{ formatLimit('cpu') }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>RAM</dt>
+                    <dd>{{ formatLimit('ram') }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Disk</dt>
+                    <dd>{{ formatLimit('disk') }}</dd>
+                </div>
+                <div class="detail-row">
+                    <dt>Ping</dt>
+                    <dd>{{ formatLimit('ping') }}</dd>
                 </div>
             </dl>
         </section>

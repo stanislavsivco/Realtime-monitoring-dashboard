@@ -12,6 +12,28 @@ export interface DeviceDTO {
     simulated: boolean;
 }
 
+export interface DiskDTO {
+    mountpoint: string;
+    totalBytes: number;
+}
+
+export interface DeviceDetailsDTO {
+    deviceId: number;
+    osName: string;
+    osRelease: string | null;
+    osVersion: string | null;
+    architecture: string | null;
+    cpuLogicalCores: number;
+    cpuPhysicalCores: number | null;
+    ramTotalBytes: number;
+    disks: DiskDTO[];
+    bootTime: string;
+    ipAddress: string | null;
+    agentVersion: string | null;
+    pythonVersion: string | null;
+    updatedAt: string;
+}
+
 export interface DeviceInput {
     name: string;
     type: string;
@@ -32,6 +54,10 @@ export class DeviceService {
 
     getDevice(id: number): Observable<DeviceDTO> {
         return this.http.get<DeviceDTO>(`${this.baseUrl}/${id}`);
+    }
+
+    getDeviceDetails(id: number): Observable<DeviceDetailsDTO> {
+        return this.http.get<DeviceDetailsDTO>(`${this.baseUrl}/${id}/details`);
     }
 
     deleteDevice(id: number): Observable<void> {
