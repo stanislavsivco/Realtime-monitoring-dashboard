@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,8 +27,11 @@ import com.realtime_monitoring_dashboard.backend.dto.AuthResponseDTO;
 import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.AccountLockedException;
 import com.realtime_monitoring_dashboard.backend.exception.GlobalExceptionHandler;
+import com.realtime_monitoring_dashboard.backend.exception.RegistrationDisabledException;
 import com.realtime_monitoring_dashboard.backend.exception.UsernameAlreadyExistsException;
+import com.realtime_monitoring_dashboard.backend.exception.WeakPasswordException;
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.security.AuthCookieService;
 import com.realtime_monitoring_dashboard.backend.service.AuthService;
@@ -123,9 +127,9 @@ class AuthControllerTest {
     }
 
     @Test
-    void registerWithPasswordTooShortReturns400() throws Exception {
+    void registerWithBlankPasswordReturns400() throws Exception {
         String body = """
-                {"username": "john", "password": "short"}
+                {"username": "john", "password": "   "}
                 """;
 
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -227,5 +231,39 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.username").value("john"))
                 .andExpect(jsonPath("$.role").value("ADMIN"))
                 .andExpect(jsonPath("$.token").doesNotExist());
+    }
+
+    @Test
+    void weakPasswordReturns400WithTheProblemsUnderTheField() throws Exception {
+        when(authService.register(any(RegisterRequestDTO.class)))
+                .thenThrow(new WeakPasswordException("password", "Password is too weak: add a digit"));
+
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\": \"john\", \"password\": \"weak-password\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Password is too weak: add a digit"))
+                .andExpect(jsonPath("$.fieldErrors.password").value("Password is too weak: add a digit"));
+    }
+
+    @Test
+    void lockedAccountReturns429WithRetryAfter() throws Exception {
+        when(authService.login(any(LoginRequestDTO.class))).thenThrow(new AccountLockedException(60));
+
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\": \"john\", \"password\": \"whatever\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "60"))
+                .andExpect(jsonPath("$.status").value(429))
+                .andExpect(jsonPath("$.message").value("Too many failed attempts for this account, try again in 60 seconds"));
+    }
+
+    @Test
+    void disabledRegistrationReturns403() throws Exception {
+        when(authService.register(any(RegisterRequestDTO.class))).thenThrow(new RegistrationDisabledException());
+
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\": \"john\", \"password\": \"Granite-River-Lamp-42!\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Public registration is disabled, ask an administrator for an account"));
     }
 }

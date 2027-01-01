@@ -152,6 +152,15 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
+    void rotatingAddressesInsideOneIpv6SlashSixtyFourDoesNotBypassTheLimit() throws Exception {
+        fail("POST", "/api/auth/login", "2001:db8:1:2::10");
+        fail("POST", "/api/auth/login", "2001:db8:1:2::11");
+
+        assertThat(fail("POST", "/api/auth/login", "2001:db8:1:2:aaaa::12").getStatus()).isEqualTo(429);
+        assertThat(fail("POST", "/api/auth/login", "2001:db8:1:3::10").getStatus()).isEqualTo(401);
+    }
+
+    @Test
     void failedPasswordChangesShareTheLoginLimit() throws Exception {
         fail("PUT", "/api/auth/password", "4.4.4.4");
         fail("PUT", "/api/auth/password", "4.4.4.4");

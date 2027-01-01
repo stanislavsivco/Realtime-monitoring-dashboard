@@ -64,7 +64,7 @@ class RegisterRoleIntegrationTest {
             "\"admin\": true"
     })
     void registerAlwaysCreatesViewerEvenIfRequestContainsRole(String extraField) throws Exception {
-        String body = "{\"username\": \"" + USERNAME + "\", \"password\": \"password123\", " + extraField + "}";
+        String body = "{\"username\": \"" + USERNAME + "\", \"password\": \"Granite-River-Lamp-42!\", " + extraField + "}";
 
         MvcResult result = mockMvc.perform(MockMvcRequestBuilders.post("/api/auth/register").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(body))

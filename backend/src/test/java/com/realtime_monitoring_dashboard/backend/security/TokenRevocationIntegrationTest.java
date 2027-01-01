@@ -41,7 +41,7 @@ import jakarta.servlet.http.Cookie;
 class TokenRevocationIntegrationTest {
 
     static final String JWT_SECRET = "token-revocation-jwt-secret-that-is-long-enough";
-    private static final String PASSWORD = "password123";
+    private static final String PASSWORD = "Granite-River-Lamp-42!";
 
     @DynamicPropertySource
     static void postgres(DynamicPropertyRegistry registry) {

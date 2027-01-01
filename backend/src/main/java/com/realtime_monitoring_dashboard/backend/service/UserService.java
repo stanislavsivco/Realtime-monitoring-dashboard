@@ -19,6 +19,13 @@ import lombok.RequiredArgsConstructor;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final LoginThrottleService loginThrottleService;
+
+    public void unlockLogin(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User with ID " + userId + " does not exist"));
+        loginThrottleService.unlock(user.getUsername());
+    }
 
     public List<UserDTO> getAllUsers() {
         return userRepository.findAll().stream().map(this::mapToDTO).toList();

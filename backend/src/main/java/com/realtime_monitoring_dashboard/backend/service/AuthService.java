@@ -6,14 +6,17 @@ import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
 import com.realtime_monitoring_dashboard.backend.exception.InvalidPasswordChangeException;
+import com.realtime_monitoring_dashboard.backend.exception.RegistrationDisabledException;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.exception.UsernameAlreadyExistsException;
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
 import com.realtime_monitoring_dashboard.backend.security.JwtService;
+import com.realtime_monitoring_dashboard.backend.security.PasswordPolicy;
 import com.realtime_monitoring_dashboard.backend.security.UsernameNormalizer;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -29,9 +32,18 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
+    private final PasswordPolicy passwordPolicy;
+    private final LoginThrottleService loginThrottleService;
+
+    @Value("${auth.registration-enabled:true}")
+    private boolean registrationEnabled = true;
 
     public AuthSession register(RegisterRequestDTO request) {
+        if (!registrationEnabled) {
+            throw new RegistrationDisabledException();
+        }
         String username = UsernameNormalizer.normalize(request.getUsername());
+        passwordPolicy.check("password", username, request.getPassword());
 
         if (userRepository.existsByUsernameIgnoreCase(username)) {
             throw usernameTaken(username);
@@ -53,6 +65,7 @@ public class AuthService {
 
     public AuthSession login(LoginRequestDTO request) {
         String username = UsernameNormalizer.normalize(request.getUsername());
+        loginThrottleService.startAttempt(username);
 
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(username, request.getPassword()));
@@ -60,6 +73,7 @@ public class AuthService {
         User user = userRepository.findByUsernameIgnoreCase(username)
                 .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
 
+        loginThrottleService.attemptSucceeded(username);
         return buildSession(user);
     }
 
@@ -70,15 +84,18 @@ public class AuthService {
 
     @Transactional
     public AuthSession changePassword(String username, ChangePasswordRequestDTO request) {
+        loginThrottleService.startAttempt(username);
         User user = userRepository.findByUsernameForUpdate(username)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
 
         if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
             throw new InvalidPasswordChangeException("Current password is incorrect");
         }
+        loginThrottleService.attemptSucceeded(username);
         if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
             throw new InvalidPasswordChangeException("New password must be different from the current password");
         }
+        passwordPolicy.check("newPassword", user.getUsername(), request.getNewPassword());
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setTokenVersion(user.getTokenVersion() + 1);

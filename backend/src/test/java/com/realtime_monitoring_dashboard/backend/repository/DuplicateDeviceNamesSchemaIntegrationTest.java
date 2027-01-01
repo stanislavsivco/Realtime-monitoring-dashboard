@@ -87,7 +87,7 @@ class DuplicateDeviceNamesSchemaIntegrationTest {
         Database database = legacyDatabase(LEGACY_DEVICES,
                 "insert into devices (name, type, location, status) values ('a', 'Server', 'DC1', 'ONLINE')");
 
-        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(4);
         assertThat(database.flyway().migrate().migrationsExecuted).isZero();
         assertThat(database.jdbc().queryForObject("select simulated from devices where name = 'a'", Boolean.class)).isTrue();
     }
@@ -126,7 +126,7 @@ class DuplicateDeviceNamesSchemaIntegrationTest {
     void neonLikeDatabaseIsCompletedWithoutDuplicatingWhatAlreadyExists() {
         Database database = legacyDatabase(neonLikeSchema());
 
-        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(4);
 
         assertThat(database.jdbc().queryForList(
                 "select table_name from information_schema.tables where table_schema = 'public'", String.class))
@@ -161,10 +161,10 @@ class DuplicateDeviceNamesSchemaIntegrationTest {
     void emptyDatabaseRunsBothMigrationsWithoutBaseline() {
         Database database = legacyDatabase();
 
-        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(4);
         assertThat(database.jdbc().queryForList(
                 "select version from flyway_schema_history order by installed_rank", String.class))
-                .containsExactly("1", "2", "3");
+                .containsExactly("1", "2", "3", "4");
     }
 
     @Test

@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,23 +16,30 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.realtime_monitoring_dashboard.backend.dto.CurrentUserDTO;
 import com.realtime_monitoring_dashboard.backend.dto.LoginRequestDTO;
 import com.realtime_monitoring_dashboard.backend.dto.RegisterRequestDTO;
+import com.realtime_monitoring_dashboard.backend.exception.AccountLockedException;
+import com.realtime_monitoring_dashboard.backend.exception.RegistrationDisabledException;
 import com.realtime_monitoring_dashboard.backend.exception.ResourceNotFoundException;
 import com.realtime_monitoring_dashboard.backend.exception.UsernameAlreadyExistsException;
+import com.realtime_monitoring_dashboard.backend.exception.WeakPasswordException;
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
 import com.realtime_monitoring_dashboard.backend.security.JwtService;
+import com.realtime_monitoring_dashboard.backend.security.PasswordPolicy;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
@@ -45,6 +55,12 @@ class AuthServiceTest {
 
     @Mock
     private JwtService jwtService;
+
+    @Mock
+    private PasswordPolicy passwordPolicy;
+
+    @Mock
+    private LoginThrottleService loginThrottleService;
 
     @InjectMocks
     private AuthService authService;
@@ -130,6 +146,68 @@ class AuthServiceTest {
 
         assertThat(current.getUsername()).isEqualTo("john");
         assertThat(current.getRole()).isEqualTo(Role.ADMIN);
+    }
+
+    @Test
+    void registerChecksThePasswordAgainstTheNormalizedUsername() {
+        when(passwordEncoder.encode(anyString())).thenReturn("hashed");
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        authService.register(new RegisterRequestDTO("  John ", "Granite-River-Lamp-42!"));
+
+        verify(passwordPolicy).check("password", "john", "Granite-River-Lamp-42!");
+    }
+
+    @Test
+    void weakPasswordIsRejectedBeforeAnythingIsSaved() {
+        doThrow(new WeakPasswordException("password", "Password is too weak: add a digit"))
+                .when(passwordPolicy).check(eq("password"), anyString(), anyString());
+
+        assertThatThrownBy(() -> authService.register(new RegisterRequestDTO("john", "weak")))
+                .isInstanceOf(WeakPasswordException.class);
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+        verify(passwordEncoder, never()).encode(anyString());
+    }
+
+    @Test
+    void disabledRegistrationRejectsEveryone() {
+        ReflectionTestUtils.setField(authService, "registrationEnabled", false);
+
+        assertThatThrownBy(() -> authService.register(new RegisterRequestDTO("john", "Granite-River-Lamp-42!")))
+                .isInstanceOf(RegistrationDisabledException.class);
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void successfulLoginCountsTheAttemptAndThenClearsIt() {
+        User user = User.builder().id(1L).username("john").password("hashed").role(Role.VIEWER).build();
+        when(userRepository.findByUsernameIgnoreCase("john")).thenReturn(Optional.of(user));
+
+        authService.login(new LoginRequestDTO("John", "secret"));
+
+        InOrder order = inOrder(loginThrottleService, authenticationManager);
+        order.verify(loginThrottleService).startAttempt("john");
+        order.verify(authenticationManager).authenticate(any());
+        order.verify(loginThrottleService).attemptSucceeded("john");
+    }
+
+    @Test
+    void failedLoginKeepsTheCountedAttempt() {
+        when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("bad"));
+
+        assertThatThrownBy(() -> authService.login(new LoginRequestDTO("john", "wrong")))
+                .isInstanceOf(BadCredentialsException.class);
+        verify(loginThrottleService).startAttempt("john");
+        verify(loginThrottleService, never()).attemptSucceeded(anyString());
+    }
+
+    @Test
+    void lockedAccountIsNotEvenChecked() {
+        doThrow(new AccountLockedException(60)).when(loginThrottleService).startAttempt("john");
+
+        assertThatThrownBy(() -> authService.login(new LoginRequestDTO("john", "Granite-River-Lamp-42!")))
+                .isInstanceOf(AccountLockedException.class);
+        verify(authenticationManager, never()).authenticate(any());
     }
 
     @Test

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -19,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.realtime_monitoring_dashboard.backend.model.Role;
 import com.realtime_monitoring_dashboard.backend.model.User;
 import com.realtime_monitoring_dashboard.backend.repository.UserRepository;
+import com.realtime_monitoring_dashboard.backend.security.PasswordPolicy;
 
 @ExtendWith(MockitoExtension.class)
 class AdminSeederTest {
@@ -28,6 +30,9 @@ class AdminSeederTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
+
+    @Spy
+    private PasswordPolicy passwordPolicy = new PasswordPolicy();
 
     @InjectMocks
     private AdminSeeder adminSeeder;
@@ -39,10 +44,10 @@ class AdminSeederTest {
 
     @Test
     void createsAdminWithNormalizedUsernameAndHashedPassword() {
-        configure("  Admin ", "strong-password");
+        configure("  Admin ", "Quiet-Harbor-Lamp-47!");
         when(userRepository.existsByRole(Role.ADMIN)).thenReturn(false);
         when(userRepository.existsByUsernameIgnoreCase("admin")).thenReturn(false);
-        when(passwordEncoder.encode("strong-password")).thenReturn("hashed");
+        when(passwordEncoder.encode("Quiet-Harbor-Lamp-47!")).thenReturn("hashed");
 
         adminSeeder.run();
 
@@ -60,7 +65,8 @@ class AdminSeederTest {
 
         assertThatThrownBy(() -> adminSeeder.run())
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("at least 8 characters");
+                .hasMessageContaining("ADMIN_PASSWORD is too weak")
+                .hasMessageContaining("at least 12 characters");
         verify(userRepository, never()).save(any(User.class));
     }
 
@@ -82,6 +88,28 @@ class AdminSeederTest {
 
         adminSeeder.run();
 
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void commonPasswordStopsStartupWithoutCreatingAdmin() {
+        configure("admin", "Password123!");
+        when(userRepository.existsByRole(Role.ADMIN)).thenReturn(false);
+
+        assertThatThrownBy(() -> adminSeeder.run())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("do not use a common or leaked password");
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void passwordWithTheAdminNameStopsStartup() {
+        configure("boss", "Boss-River-Lamp-42!");
+        when(userRepository.existsByRole(Role.ADMIN)).thenReturn(false);
+
+        assertThatThrownBy(() -> adminSeeder.run())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("do not use your username");
         verify(userRepository, never()).save(any(User.class));
     }
 

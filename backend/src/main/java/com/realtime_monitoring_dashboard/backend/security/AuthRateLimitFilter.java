@@ -42,7 +42,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        long retryAfterSeconds = limiter.tryAcquire(request.getRemoteAddr());
+        long retryAfterSeconds = limiter.tryAcquire(ClientAddress.limitKey(request.getRemoteAddr()));
         if (retryAfterSeconds > 0) {
             response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
             errorWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS,
@@ -53,7 +53,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
 
         if (SUCCESS_IS_FREE.contains(path) && isSuccess(response.getStatus())) {
-            limiter.release(request.getRemoteAddr());
+            limiter.release(ClientAddress.limitKey(request.getRemoteAddr()));
         }
     }
 

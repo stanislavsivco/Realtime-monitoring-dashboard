@@ -145,7 +145,7 @@ class LegacySchemaMigrationIntegrationTest {
         List<String> versions = schema.jdbc().queryForList(
                 "select version from flyway_schema_history where success order by installed_rank", String.class);
 
-        assertThat(versions).containsExactly("0", "1", "2", "3");
+        assertThat(versions).containsExactly("0", "1", "2", "3", "4");
     }
 
     @Test

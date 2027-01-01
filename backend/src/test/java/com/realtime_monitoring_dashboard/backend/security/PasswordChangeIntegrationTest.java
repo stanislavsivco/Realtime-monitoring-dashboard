@@ -38,8 +38,8 @@ import jakarta.servlet.http.Cookie;
 })
 class PasswordChangeIntegrationTest {
 
-    private static final String OLD_PASSWORD = "old-password-1";
-    private static final String NEW_PASSWORD = "new-password-2";
+    private static final String OLD_PASSWORD = "Granite-River-Lamp-42!";
+    private static final String NEW_PASSWORD = "Silver-Maple-Cloud-73?";
     private static final AtomicInteger NEXT_IP = new AtomicInteger(1);
 
     @DynamicPropertySource
@@ -214,7 +214,7 @@ class PasswordChangeIntegrationTest {
         String current = OLD_PASSWORD;
 
         for (int change = 0; change < 5; change++) {
-            String next = "changed-password-" + change;
+            String next = "Quiet-Harbor-" + change + "-Bell!";
             token = tokenFrom(changePassword(token, passwords(current, next)).andExpect(status().isOk()));
             current = next;
         }

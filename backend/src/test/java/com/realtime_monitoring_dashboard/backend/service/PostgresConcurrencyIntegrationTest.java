@@ -46,7 +46,7 @@ import com.realtime_monitoring_dashboard.backend.support.PostgresTestDatabase;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({UserService.class, DeviceService.class, DeviceTokenService.class})
+@Import({UserService.class, DeviceService.class, DeviceTokenService.class, LoginThrottleService.class})
 class PostgresConcurrencyIntegrationTest {
 
     @DynamicPropertySource
